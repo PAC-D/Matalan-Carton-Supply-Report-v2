@@ -19,8 +19,9 @@ def read_cached_upload(con, content, kind):
     cached = core.cache_get(con, key)
     if cached is not None:
         return cached, True
-    parsed = (core.read_workbook(BytesIO(content)) if kind == "tracker"
-              else core.read_ebiz(BytesIO(content)))
+    parsed = (core.read_workbook(BytesIO(content)) if kind == "tracker" else
+              core.read_ebiz(BytesIO(content)) if kind == "ebiz" else
+              core.read_density(BytesIO(content)))
     core.cache_set(con, key, namespace, parsed, max_entries=20)
     return parsed, False
 
@@ -33,7 +34,7 @@ def _read_uploads(con, uploads, kind):
     files, failures = {}, 0
     if not uploads:
         return files
-    label = "tracker" if kind == "tracker" else "eBiz"
+    label = {"tracker": "tracker", "ebiz": "eBiz", "density": "Density"}[kind]
     total = len(uploads)
     with st.status(
         f"Validating {total} {label} file{'s' if total != 1 else ''}…",
@@ -209,6 +210,33 @@ def ebiz_import(con, uploads):
                 st.rerun()
 
 
+def density_import(con, uploads):
+    if not uploads:
+        return
+    with st.container(key="manage_panel_density_import"):
+        st.subheader("Density validation")
+        st.caption("Rows update incrementally by PO/line identity; every upload is retained in history.")
+        files = _read_uploads(con, uploads, "density")
+        if not files:
+            return
+        st.dataframe(pd.DataFrame(core.density_preview(files)), hide_index=True, width="stretch")
+        if st.button("Update Density data", type="primary", icon=":material/sync:",
+                     key="manage_primary_density_import"):
+            try:
+                with operation_status("Updating Density data…", "Density update complete"):
+                    counts = core.save_density(con, files)
+                    clear_built_reports()
+            except Exception as exc:
+                st.error(f"Density import failed. Existing Density data is unchanged. {exc}")
+            else:
+                inserted = sum(c["inserted"] for c in counts.values())
+                updated = sum(c["updated"] for c in counts.values())
+                st.session_state["import_flash"] = (
+                    f"Density update finished: {inserted:,} new and {updated:,} existing rows processed."
+                )
+                st.rerun()
+
+
 def upload_sources(con):
     """Render compact upload choices; validation and database changes stay separate."""
     ebiz_status = core.ebiz_status(con)
@@ -218,7 +246,7 @@ def upload_sources(con):
         (item["imported_at"] or "" for item in tracker_files), default=""
     ).replace("T", " ")[:16]
     with st.container(key="manage_import_sources"):
-        tracker_column, ebiz_column = st.columns(2, gap="small")
+        tracker_column, ebiz_column, density_column = st.columns(3, gap="small")
         with tracker_column:
             st.subheader("Tracker workbooks")
             if tracker_files:
@@ -251,7 +279,22 @@ def upload_sources(con):
                 key="ebiz_upload",
                 label_visibility="collapsed",
             )
-    return tracker_uploads, ebiz_uploads
+        with density_column:
+            st.subheader("Density reports")
+            density_status = core.density_status(con)
+            if density_status:
+                rows, files, loaded, imports = density_status
+                st.caption(
+                    f"Current data: {rows:,} rows from {files} active file(s) · "
+                    f"{imports} upload(s) retained · Last loaded: {loaded.replace('T', ' ')[:16]}"
+                )
+            else:
+                st.caption("No Density data loaded · CSV, XLSX or XLSM")
+            density_uploads = st.file_uploader(
+                "Density reports", type=["csv", "xlsx", "xlsm"],
+                accept_multiple_files=True, key="density_upload", label_visibility="collapsed",
+            )
+    return tracker_uploads, ebiz_uploads, density_uploads
 
 
 @page
@@ -262,11 +305,12 @@ def main():
     if message := st.session_state.pop("import_flash", None):
         st.success(message, icon=":material/check_circle:")
         st.toast(message, icon=":material/check_circle:")
-    tracker_uploads, ebiz_uploads = upload_sources(con)
+    tracker_uploads, ebiz_uploads, density_uploads = upload_sources(con)
     tracker_import(con, tracker_uploads)
     saved_date_corrections(con)
     saved_calc_check(con)
     ebiz_import(con, ebiz_uploads)
+    density_import(con, density_uploads)
 
 
 main()

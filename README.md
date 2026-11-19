@@ -20,8 +20,9 @@ for hosting.
 | Reports | **Rebate report** | Live Standard/Custom carton details and rebate totals, for all tracker rows or only rows with an eBiz SO#, with PDF and Excel downloads |
 | Manage | **Tracker data** | Edit imported `TRACK_STD` and `TRACK_CUS` rows, and delete selected rows, a supplier's month, or everything from one imported file |
 | Manage | **eBiz data** | View, edit and delete imported eBiz vendor rows; SO_1/SO_2 and the vendor key are recalculated on save |
+| Manage | **TPS Data** | Compare Approved and Not Approved Density allocations with actual Tracker supply, inspect each supplier's supply position, and download card-filtered Excel data |
 | Manage | **Rates** | Maintain date-effective PACD and Matalan rebate percentages |
-| Manage | **Data import** | Import tracker workbooks, review suspicious dates and replace eBiz vendor data |
+| Manage | **Data import** | Import tracker workbooks, Density reports, review suspicious dates and update eBiz vendor data |
 
 The layout is responsive for desktop, laptop, tablet and phone. The PACD logo
 appears in navigation and the Matalan wordmark appears in the top bar.
@@ -39,6 +40,8 @@ appears in navigation and the Matalan wordmark appears in the top bar.
   live website pages, with the same calculations used by their downloads.
 - Maintains date-effective PACD and Matalan rebate rates.
 - Imports all current eBiz vendor exports as one atomic replacement.
+- Incrementally imports CSV/XLSX Density reports, keeps upload history, and updates active PO/line rows without deleting records absent from a later upload.
+- Compares Density `Number of cartons` by planned ship date with Tracker `Carton QTY` by shipment date, keeping Approved and Not Approved allocation side by side.
 - Creates Summary, Full Tracker, Raw Data, Shipment Tracking, Discrepancy and
   Cross Reference reports. Every PDF report also comes as an Excel workbook
   with the same rows and totals.

@@ -1,10 +1,12 @@
 """PostgreSQL storage, Excel import and report queries for the Matalan carton tracker."""
 import hashlib
+import io
 import json
 import math
 import os
 import pickle
 import re
+import csv
 from datetime import date, datetime, timedelta
 
 import openpyxl
@@ -66,6 +68,33 @@ EBIZ_HEADERS = {
 EBIZ_REQUIRED = ["vendor", "order_number", "qty_shipped", "total_rebate"]
 EBIZ_REAL = {"qty_shipped", "net_price_1000", "gross_price_1000", "total_rebate"}
 EBIZ_COLUMNS = list(EBIZ_HEADERS) + ["so_1", "so_2", "vendor_key"]
+
+# Density export headers used for TPS allocation reporting. The complete source row is
+# retained as JSON for the Excel-like detail table; these fields are also indexed columns.
+DENSITY_REQUIRED = {
+    "SupplierCode", "Planned Ship Date", "Supplier PO", "Child PO", "Line Code",
+    "PO Qty", "Pieces Per Outer", "Packaging Supplier", "Workflow Status", "Number of cartons",
+}
+DENSITY_FIELDS = {
+    "supplier_code": "SupplierCode",
+    "supplier": "Supplier",
+    "factory": "Factory",
+    "planned_ship_date": "Planned Ship Date",
+    "due_date": "Due Date",
+    "supplier_po": "Supplier PO",
+    "child_po": "Child PO",
+    "line_code": "Line Code",
+    "carton_type": "Carton Type",
+    "po_qty": "PO Qty",
+    "pieces_per_outer": "Pieces Per Outer",
+    "packaging_supplier": "Packaging Supplier",
+    "workflow_status": "Workflow Status",
+    "confirmation_status": "Packaging Confirmation Status",
+    "quarter": "Quarter",
+    "number_cartons": "Number of cartons",
+}
+DENSITY_NUMERIC = {"po_qty", "pieces_per_outer", "number_cartons"}
+DENSITY_KEY_FIELDS = ("supplier_code", "supplier_po", "child_po", "line_code")
 
 SEED_RATES = [
     ("STD", "2025-12-01", 0.04, 0.05),
@@ -152,6 +181,33 @@ def _schema():
     ebiz_cols = ",\n  ".join(f"{c} {'DOUBLE PRECISION' if c in EBIZ_REAL else 'TEXT'}" for c in EBIZ_COLUMNS)
     sql.append(f"CREATE TABLE IF NOT EXISTS ebiz (\n  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,\n  {ebiz_cols},\n"
                f"  source_file TEXT,\n  imported_at TEXT\n);")
+    density_cols = ",\n  ".join(
+        f"{c} {'DOUBLE PRECISION' if c in DENSITY_NUMERIC else 'TEXT'}"
+        for c in DENSITY_FIELDS
+    )
+    sql.append(f"""CREATE TABLE IF NOT EXISTS density (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  row_key TEXT NOT NULL UNIQUE,
+  {density_cols},
+  supplier_key TEXT,
+  payload TEXT NOT NULL,
+  source_file TEXT,
+  imported_at TEXT
+);""")
+    sql.append("""CREATE TABLE IF NOT EXISTS density_imports (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  source_file TEXT NOT NULL,
+  imported_at TEXT NOT NULL,
+  row_count INTEGER NOT NULL,
+  inserted_count INTEGER NOT NULL,
+  updated_count INTEGER NOT NULL
+);""")
+    sql.append("""CREATE TABLE IF NOT EXISTS density_history (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  import_id BIGINT NOT NULL REFERENCES density_imports(id),
+  row_key TEXT NOT NULL,
+  payload TEXT NOT NULL
+);""")
     sql.append("""CREATE TABLE IF NOT EXISTS persistent_cache (
   cache_key TEXT PRIMARY KEY,
   namespace TEXT NOT NULL,
@@ -275,7 +331,7 @@ def data_revision(con):
     revision = con.execute(
         "SELECT revision FROM data_revision WHERE singleton = 1").fetchone()[0]
     values = []
-    for table in (*TABLES.values(), "ebiz"):
+    for table in (*TABLES.values(), "ebiz", "density"):
         values.extend(con.execute(
             f"SELECT COUNT(*), COALESCE(MAX(imported_at), '') FROM {table}"
         ).fetchone())
@@ -830,6 +886,287 @@ def delete_ebiz_rows(con, ids):
         if count:
             _bump_revision(con)
     return count
+
+
+def _density_date(value, header, row_number):
+    """Convert Density's day-first dates to ISO text."""
+    value = _clean(value)
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.date().isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    text = str(value).strip()
+    for fmt in ("%d/%m/%Y", "%Y-%m-%d", "%d/%m/%Y %H:%M"):
+        try:
+            return datetime.strptime(text, fmt).date().isoformat()
+        except ValueError:
+            pass
+    raise ImportFileError(f"Density row {row_number}: '{header}' is not a valid date: {text}.")
+
+
+def _density_source_rows(src):
+    """Return (headers, rows) from a Density CSV or first worksheet."""
+    raw = src.read() if hasattr(src, "read") else None
+    if raw is None:
+        with open(src, "rb") as handle:
+            raw = handle.read()
+    raw = bytes(raw)
+    if raw[:2] == b"PK":
+        wb = _open(io.BytesIO(raw))
+        ws = wb.worksheets[0]
+        values = ws.iter_rows(values_only=True)
+        try:
+            headers = [str(v or "").strip() for v in next(values)]
+        except StopIteration:
+            raise ImportFileError("The Density workbook is empty.") from None
+        return headers, [dict(zip(headers, row)) for row in values]
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        try:
+            text = raw.decode("cp1252")
+        except UnicodeDecodeError as exc:
+            raise ImportFileError("The Density CSV must use UTF-8 or Windows-1252 text.") from exc
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames:
+        raise ImportFileError("The Density CSV is empty.")
+    headers = [str(v or "").strip() for v in reader.fieldnames]
+    return headers, list(reader)
+
+
+def read_density(src):
+    """Validate and parse a Matalan Packaging Density CSV/XLSX export."""
+    headers, source_rows = _density_source_rows(src)
+    missing = sorted(DENSITY_REQUIRED - set(headers))
+    if missing:
+        raise ImportFileError("Density columns not found: " + ", ".join(missing) + ".")
+    rows, seen = [], set()
+    for row_number, source in enumerate(source_rows, 2):
+        if not any(_clean(v) is not None for v in source.values()):
+            continue
+        row = {}
+        for col, header in DENSITY_FIELDS.items():
+            value = _clean(source.get(header))
+            if col in ("planned_ship_date", "due_date"):
+                value = _density_date(value, header, row_number)
+            elif col in DENSITY_NUMERIC and value is not None:
+                try:
+                    value = float(value)
+                except (TypeError, ValueError):
+                    raise ImportFileError(
+                        f"Density row {row_number}: '{header}' must be a number."
+                    ) from None
+            elif value is not None:
+                if isinstance(value, float) and value.is_integer():
+                    value = int(value)
+                value = str(value).strip()
+            row[col] = value
+        identity = [row[c] for c in DENSITY_KEY_FIELDS]
+        if any(value is None for value in identity):
+            raise ImportFileError(
+                f"Density row {row_number}: SupplierCode, Supplier PO, Child PO and Line Code are required."
+            )
+        row["row_key"] = hashlib.sha256(
+            json.dumps(identity, separators=(",", ":"), default=str).encode()
+        ).hexdigest()
+        if row["row_key"] in seen:
+            raise ImportFileError(f"Density row {row_number}: duplicate PO/line identity in this file.")
+        seen.add(row["row_key"])
+        row["supplier_key"] = supplier_key(row["packaging_supplier"])
+        row["payload"] = json.dumps(
+            {header: (_shown(value) if isinstance(value, (date, datetime)) else _clean(value))
+             for header, value in source.items()},
+            ensure_ascii=False, default=str,
+        )
+        rows.append(row)
+    if not rows:
+        raise ImportFileError("The Density report has no data rows.")
+    return rows
+
+
+def density_preview(files):
+    """Per-file Approved/Not Approved allocation preview."""
+    result = []
+    for name, rows in files.items():
+        approved = [r for r in rows if (r["workflow_status"] or "").casefold() == "approved"]
+        result.append({
+            "File": name,
+            "Rows": len(rows),
+            "Approved cartons": round(sum(r["number_cartons"] or 0 for r in approved)),
+            "Not approved cartons": round(sum(
+                r["number_cartons"] or 0 for r in rows
+                if (r["workflow_status"] or "").casefold() != "approved"
+            )),
+            "Suppliers": len({r["supplier_key"] for r in rows if r["supplier_key"]}),
+        })
+    return result
+
+
+def save_density(con, files):
+    """Incrementally upsert Density rows and retain each uploaded version for audit."""
+    cols = list(DENSITY_FIELDS) + ["supplier_key", "payload", "source_file", "imported_at"]
+    now = datetime.now().isoformat(timespec="seconds")
+    counts = {}
+    with con.transaction():
+        for name, rows in files.items():
+            keys = [r["row_key"] for r in rows]
+            existing = {r[0] for r in con.execute(
+                "SELECT row_key FROM density WHERE row_key = ANY(%s)", (keys,)
+            )}
+            inserted, updated = len(keys) - len(existing), len(existing)
+            import_id = con.execute(
+                "INSERT INTO density_imports (source_file, imported_at, row_count, inserted_count, updated_count) "
+                "VALUES (%s, %s, %s, %s, %s) RETURNING id",
+                (name, now, len(rows), inserted, updated),
+            ).fetchone()[0]
+            con.cursor().executemany(
+                "INSERT INTO density (row_key, " + ", ".join(cols) + ") VALUES (" +
+                ", ".join(["%s"] * (len(cols) + 1)) + ") ON CONFLICT (row_key) DO UPDATE SET " +
+                ", ".join(f"{c} = EXCLUDED.{c}" for c in cols),
+                [[r["row_key"]] + [r[c] for c in DENSITY_FIELDS] +
+                 [r["supplier_key"], r["payload"], name, now] for r in rows],
+            )
+            con.cursor().executemany(
+                "INSERT INTO density_history (import_id, row_key, payload) VALUES (%s, %s, %s)",
+                [(import_id, r["row_key"], r["payload"]) for r in rows],
+            )
+            counts[name] = {"rows": len(rows), "inserted": inserted, "updated": updated}
+        if files:
+            _bump_revision(con)
+    return counts
+
+
+def density_status(con):
+    """Active row count, file count, latest import and retained upload count."""
+    rows, latest = con.execute("SELECT COUNT(*), MAX(imported_at) FROM density").fetchone()
+    if not rows:
+        return None
+    files = con.execute("SELECT COUNT(DISTINCT source_file) FROM density").fetchone()[0]
+    imports = con.execute("SELECT COUNT(*) FROM density_imports").fetchone()[0]
+    return rows, files, latest, imports
+
+
+def density_date_range(con):
+    first, last = con.execute(
+        "SELECT MIN(planned_ship_date), MAX(planned_ship_date) FROM density "
+        "WHERE planned_ship_date IS NOT NULL"
+    ).fetchone()
+    return (date.fromisoformat(first), date.fromisoformat(last)) if first else None
+
+
+def density_suppliers(con):
+    return [r[0] for r in con.execute(
+        'SELECT DISTINCT supplier_key COLLATE "C" FROM density '
+        'WHERE supplier_key IS NOT NULL ORDER BY 1'
+    )]
+
+
+def density_row_count(con, supplier=None, start=None, end=None):
+    where, params = _density_filters(supplier, start, end)
+    return con.execute(f"SELECT COUNT(*) FROM density WHERE {where}", params).fetchone()[0]
+
+
+def _density_filters(supplier=None, start=None, end=None):
+    clauses, params = ["TRUE"], []
+    if supplier is not None:
+        clauses.append("supplier_key IS NOT DISTINCT FROM %s")
+        params.append(supplier)
+    if start is not None:
+        clauses.append("planned_ship_date >= %s")
+        params.append(str(start))
+    if end is not None:
+        clauses.append("planned_ship_date <= %s")
+        params.append(str(end))
+    return " AND ".join(clauses), params
+
+
+def density_rows(con, supplier=None, start=None, end=None, limit=None, offset=0, approval=None):
+    where, params = _density_filters(supplier, start, end)
+    if approval == "approved":
+        where += " AND lower(workflow_status) = 'approved'"
+    elif approval == "not_approved":
+        where += " AND (lower(workflow_status) <> 'approved' OR workflow_status IS NULL)"
+    paging = ""
+    if limit is not None:
+        paging = " LIMIT %s OFFSET %s"
+        params += [int(limit), int(offset)]
+    rows = []
+    for record in con.execute(
+        f"SELECT id, payload, source_file, imported_at FROM density WHERE {where} "
+        f"ORDER BY planned_ship_date, id{paging}", params
+    ):
+        row = json.loads(record["payload"])
+        row.update({"Row ID": record["id"], "Source file": record["source_file"],
+                    "Imported": record["imported_at"]})
+        rows.append(row)
+    return rows
+
+
+def tps_summary(con, start, end, suppliers=None):
+    """Approved/other Density allocation beside Tracker actual supply by supplier."""
+    suppliers = set(suppliers or [])
+    density = con.execute(
+        "SELECT supplier_key, SUM(number_cartons) FILTER (WHERE lower(workflow_status) = 'approved'), "
+        "SUM(number_cartons) FILTER (WHERE lower(workflow_status) <> 'approved' OR workflow_status IS NULL), "
+        "SUM(number_cartons) FILTER (WHERE lower(workflow_status) = 'rejected'), "
+        "SUM(number_cartons) FILTER (WHERE lower(workflow_status) IN ('escalate', 'escalated')) "
+        "FROM density WHERE planned_ship_date BETWEEN %s AND %s GROUP BY supplier_key",
+        (str(start), str(end)),
+    )
+    allocation = {r[0]: tuple(float(v or 0) for v in r[1:]) for r in density}
+    actual = {}
+    for table in TABLES.values():
+        for key, qty in con.execute(
+            f"SELECT supplier_key, SUM(carton_qty) FROM {table} "
+            "WHERE shipment_date BETWEEN %s AND %s GROUP BY supplier_key", (str(start), str(end))
+        ):
+            actual[key] = actual.get(key, 0) + float(qty or 0)
+    keys = set(allocation) | set(actual)
+    if suppliers:
+        keys &= suppliers
+    result = []
+    for key in sorted(keys, key=lambda v: str(v)):
+        approved, not_approved, rejected, escalated = allocation.get(key, (0, 0, 0, 0))
+        supplied = actual.get(key, 0)
+        total = approved + not_approved
+        result.append({
+            "supplier_key": key,
+            "packaging_supplier": supplier_name(con, key) if key else "Unassigned",
+            "approved_allocation": approved,
+            "not_approved_allocation": not_approved,
+            "rejected_allocation": rejected,
+            "escalated_allocation": escalated,
+            "total_allocation": total,
+            "actual_supply": supplied,
+            "variance_approved": supplied - approved,
+            "variance_total": supplied - total,
+            "remaining_to_approved": max(approved - supplied, 0),
+            "over_approved": max(supplied - approved, 0),
+            "remaining_to_total": max(total - supplied, 0),
+            "over_total": max(supplied - total, 0),
+            "fulfilment_approved_pct": supplied / approved * 100 if approved else None,
+        })
+    return result
+
+
+def tps_tracker_rows(con, start, end, suppliers=None):
+    """Tracker shipment detail used by the TPS workbook."""
+    suppliers = set(suppliers or [])
+    result = []
+    for kind, table in TABLES.items():
+        for row in con.execute(
+            f"SELECT shipment_date, packaging_supplier, supplier_key, ebiz_customer_ref, ebiz_so, "
+            f"carton_qty, source_file FROM {table} WHERE shipment_date BETWEEN %s AND %s "
+            "ORDER BY shipment_date, id", (str(start), str(end))
+        ):
+            item = dict(row)
+            if suppliers and item["supplier_key"] not in suppliers:
+                continue
+            item["carton_type"] = kind
+            result.append(item)
+    return result
 
 
 def so_order(so):
@@ -1445,7 +1782,7 @@ def reconciliation_suppliers(con):
 
 
 def supplier_name(con, key):
-    """Most common Tracker supplier spelling, then eBiz vendor spelling, else the key."""
+    """Most common Tracker spelling, then eBiz/Density spelling, else the key."""
     src = " UNION ALL ".join(
         f"SELECT packaging_supplier, supplier_key FROM {table}" for table in TABLES.values())
     row = con.execute(
@@ -1458,6 +1795,12 @@ def supplier_name(con, key):
     row = con.execute(
         "SELECT vendor FROM ebiz WHERE vendor_key IS NOT DISTINCT FROM %s AND vendor IS NOT NULL "
         'GROUP BY vendor ORDER BY COUNT(*) DESC, vendor COLLATE "C" LIMIT 1', (key,)).fetchone()
+    if row:
+        return row[0]
+    row = con.execute(
+        "SELECT packaging_supplier FROM density WHERE supplier_key IS NOT DISTINCT FROM %s "
+        "AND packaging_supplier IS NOT NULL GROUP BY packaging_supplier "
+        'ORDER BY COUNT(*) DESC, packaging_supplier COLLATE "C" LIMIT 1', (key,)).fetchone()
     return row[0] if row else key
 
 

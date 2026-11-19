@@ -168,6 +168,17 @@ Provide a responsive, hosted-capable web application that replaces the tracker-r
 | FR-EBIZ-10 | On **Replace all eBiz data**, the system shall delete every existing eBiz row and insert all uploaded rows in one transaction; a failure shall leave the previous eBiz data intact. |
 | FR-EBIZ-11 | The system shall show the current eBiz row count, source files, and import time, or “No eBiz data yet”. |
 
+### 5.6A Density import and TPS data
+
+| ID | Requirement |
+|---|---|
+| FR-TPS-01 | The system shall accept Matalan Packaging Density reports in CSV, XLSX or XLSM format and validate the required PO, date, supplier, workflow-status and carton-quantity columns. |
+| FR-TPS-02 | Density rows shall be identified by SupplierCode, Supplier PO, Child PO and Line Code; later uploads shall update matching active rows, retain rows absent from the upload, and preserve every uploaded version for audit. |
+| FR-TPS-03 | Allocation shall use Density `Number of cartons` and `Planned Ship Date`; actual supply shall use Tracker `Carton QTY` and `Shipment Date`. |
+| FR-TPS-04 | TPS shall show Approved allocation and Not Approved allocation side by side, with Rejected and Escalated quantities available separately. |
+| FR-TPS-05 | TPS shall show remaining and above-plan quantities separately for Approved allocation and total planned allocation, avoiding ambiguous signed variance figures, and shall calculate Approved fulfilment percentage. |
+| FR-TPS-06 | TPS shall provide supplier/date filters, clickable KPI cards, a comparison chart, card-filtered Excel-like detail data and downloads, plus a separate supplier supply-position Excel workbook. |
+
 ### 5.7 Reconciliation
 
 | ID | Requirement |

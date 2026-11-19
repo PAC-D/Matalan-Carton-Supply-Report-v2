@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- TPS Data under Manage, with supplier/date filters, clickable Approved/Not Approved/actual/remaining cards, card-filtered detail and Excel downloads, and a separately downloadable supplier supply-position table.
+- Incremental Density CSV/XLSX imports with validation, persistent parse caching, active-row upserts and retained per-upload history.
 - eBiz data page (Manage) to view, edit and delete eBiz rows; SO_1/SO_2 and the vendor key are recalculated on save.
 - Tracker data deletes: selected rows, a supplier's shipment month (both sheets) or every row from one imported file, each with a confirmation step.
 - PDF reports redesigned as statements: small logos, a shipping-mark box with supplier, period and row type, equal-weight totals, quiet tables, dates as `01 Aug 2026`, and "Sheet x of y". L and W are left out of PDFs only. Excel twins carry the same statement header.

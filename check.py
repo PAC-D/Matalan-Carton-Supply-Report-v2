@@ -951,6 +951,58 @@ def test_ebiz_preview(tmp_path):
         "Qty Shipped": 15.0, "Total Rebate": 1.75}]
 
 
+def density_csv(rows):
+    headers = [
+        "SupplierCode", "Supplier", "Factory", "Planned Ship Date", "Due Date",
+        "Supplier PO", "Child PO", "Line Code", "Carton Type", "PO Qty",
+        "Pieces Per Outer", "Packaging Supplier", "Workflow Status",
+        "Packaging Confirmation Status", "Quarter", "Number of cartons",
+    ]
+    lines = [",".join(headers)]
+    lines.extend(",".join(str(row.get(header, "")) for header in headers) for row in rows)
+    return BytesIO(("\n".join(lines) + "\n").encode())
+
+
+def test_density_keeps_approved_and_not_approved_side_by_side():
+    rows = core.read_density(density_csv([
+        {"SupplierCode": 1, "Supplier": "Factory A", "Planned Ship Date": "01/11/2026",
+         "Due Date": "01/12/2026", "Supplier PO": "P1", "Child PO": "C1", "Line Code": "L1",
+         "PO Qty": 1000, "Pieces Per Outer": 10, "Packaging Supplier": "Pack A Ltd.",
+         "Workflow Status": "Approved", "Packaging Confirmation Status": "Approved",
+         "Quarter": "Quarter 4", "Number of cartons": 100},
+        {"SupplierCode": 1, "Supplier": "Factory A", "Planned Ship Date": "02/11/2026",
+         "Due Date": "01/12/2026", "Supplier PO": "P1", "Child PO": "C2", "Line Code": "L2",
+         "PO Qty": 200, "Pieces Per Outer": 10, "Packaging Supplier": "Pack A Ltd.",
+         "Workflow Status": "Rejected", "Packaging Confirmation Status": "Rejected",
+         "Quarter": "Quarter 4", "Number of cartons": 20},
+    ]))
+    assert core.density_preview({"density.csv": rows})[0] == {
+        "File": "density.csv", "Rows": 2, "Approved cartons": 100,
+        "Not approved cartons": 20, "Suppliers": 1,
+    }
+    con = core.connect()
+    assert core.save_density(con, {"density.csv": rows})["density.csv"] == {
+        "rows": 2, "inserted": 2, "updated": 0,
+    }
+    assert core.save_density(con, {"density.csv": rows})["density.csv"] == {
+        "rows": 2, "inserted": 0, "updated": 2,
+    }
+    assert core.density_status(con)[:2] == (2, 1)
+    assert con.execute("SELECT COUNT(*) FROM density_history").fetchone()[0] == 4
+    insert(con, "STD", shipment_date="2026-11-02", packaging_supplier="Pack A Ltd.",
+           supplier_key="PACK", carton_qty=90)
+    summary = core.tps_summary(con, "2026-11-01", "2026-11-30")
+    assert summary[0]["approved_allocation"] == 100
+    assert summary[0]["not_approved_allocation"] == 20
+    assert summary[0]["actual_supply"] == 90
+    assert summary[0]["variance_approved"] == -10
+    assert summary[0]["variance_total"] == -30
+    assert summary[0]["remaining_to_approved"] == 10
+    assert summary[0]["over_approved"] == 0
+    assert summary[0]["remaining_to_total"] == 30
+    assert summary[0]["over_total"] == 0
+
+
 def test_ebiz_upload_replaces_only_uploaded_vendors(tmp_path):
     con = core.connect()
     assert core.ebiz_status(con) is None
