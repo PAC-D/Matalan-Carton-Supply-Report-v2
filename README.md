@@ -4,6 +4,11 @@ A responsive PACD/Matalan website for importing carton shipment trackers,
 correcting supplier data, maintaining rebate rates, reconciling eBiz exports,
 and creating print-ready Excel and PDF reports.
 
+The canonical visual implementation contract is
+[`UI-DESIGN-README.md`](UI-DESIGN-README.md). It defines how this application
+must match the typography, palette, geometry, shell and interaction character of
+`MatalanAllProject`.
+
 The application is implemented with Streamlit, following the architecture and
 working pattern of the Primark Packaging Supplier Allocation website. It runs
 locally for development and as a persistent Docker service behind a web server

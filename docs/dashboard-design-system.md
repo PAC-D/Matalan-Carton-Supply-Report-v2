@@ -1,5 +1,11 @@
 # Dashboard design system
 
+> **Historical note:** this document describes the pre-alignment dashboard UI.
+> For all new visual implementation and migration work, the canonical
+> specification is [`../UI-DESIGN-README.md`](../UI-DESIGN-README.md), derived
+> directly from `MatalanAllProject`. Where the documents conflict, the canonical
+> specification wins.
+
 This document defines the visual foundation for the redesigned Dashboard. The
 current implementation is intentionally scoped to `pages/1_Dashboard.py`; the
 remaining pages continue to use the shared application theme until they are

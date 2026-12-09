@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### UI alignment
+
+- Began the project-wide MatalanAllProject visual alignment. The centralized UI layer now supplies Manrope/DM Sans typography, a warm off-white canvas, deep-navy technical navigation, crimson actions and focus states, square controls and panels, ruled KPI strips, unified table/upload/alert surfaces, responsive behavior and reduced-motion support across every page.
+- Replaced the application logo files with the exact PAC-D and Matalan brand assets used by `MatalanAllProject`; existing report and website references retain their stable target filenames.
+- Matched the reference admin shell dimensions and behavior: 238px expanded/72px collapsed navigation, 82px desktop top bar, exact logo sizing, visible ADMIN/PROGRAMME labels and collapse control, a non-overlapping Logout row after navigation, and a calibrated page inset below the overlaid Streamlit header. No page workflow or data callback changed.
+- Refined the shared navigation shell to match the Matalan admin reference: removed duplicate header logo/sidebar controls, restored a high-contrast directional collapse glyph, enlarged the minimal navigation icons, and added a reliable vector logout icon without changing page functionality.
+- Tightened the navigation rail to the supplied side-by-side proportions, removed Streamlit's extra horizontal inset and navigation separator, matched the reference's light outline icon weight, and returned Logout to normal scroll flow after the final navigation item to prevent overlap.
+- Left-aligned the Dashboard heading and replaced the TPS-specific boxed title strip with the shared report header; its compact row counter now updates from the active comparison dates and packaging-supplier selection.
+- Reworked the TPS filter into a compact reference-inspired control: comparison dates and a live selected-supplier count share the top bar, while the searchable native supplier selector uses dense crimson chips with balanced row spacing.
+- Compressed the TPS filter further: reduced date/search/chip heights, packed supplier chips without artificial justification gaps, removed the native trailing clear control, and added a functional clear-all × beside the selected count.
+- Corrected the TPS zero-selection state so the native and custom search prompts never overlap and the empty chip area collapses to a single compact search row.
+
 ### Added
 
 - TPS Data under Manage, with supplier/date filters, clickable Approved/Not Approved/actual/remaining cards, card-filtered detail and Excel downloads, and a separately downloadable supplier supply-position table.
