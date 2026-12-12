@@ -26,10 +26,22 @@ def clear_tps_suppliers():
     st.session_state["tps_supplier_filter"] = []
 
 
-@st.cache_data(show_spinner=False, max_entries=8)
+@st.cache_data(show_spinner=False, ttl=30, max_entries=1)
+def _data_revision_cached(_con):
+    """Avoid rescanning every source table during rapid page navigation."""
+    return core.data_revision(_con)
+
+
+@st.cache_resource(show_spinner=False, max_entries=8)
 def _load_comparison_cached(_con, revision, start, end, packaging_keys):
+    """Keep the prepared comparison in memory until the source revision changes."""
     del revision
-    return load_comparison_dataset(_con, start, end, list(packaging_keys) or None)
+    dataset = load_comparison_dataset(_con, start, end, list(packaging_keys) or None)
+    return (
+        dataset,
+        comparison_rows(dataset, "Supplier"),
+        comparison_rows(dataset, "Factory"),
+    )
 
 
 def _comparison_table(rows, level):
@@ -150,10 +162,12 @@ def _styles():
     .mc-report-stat:last-child{border-right:0}.mc-report-stat span{color:var(--mc-muted);font-size:.58rem;
       font-weight:800;letter-spacing:.08em;text-transform:uppercase}.mc-report-stat strong{margin-top:4px;
       color:var(--mc-navy);font:800 1.15rem "Manrope",Arial,sans-serif}
-    .mc-comparison-table-wrap{max-height:560px;overflow:auto;border:1px solid var(--mc-line);background:#fff8}
+    .mc-comparison-table-wrap{max-height:560px;overflow:auto;border:1px solid var(--mc-line);
+      background:#fff;isolation:isolate}
     .mc-comparison-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.72rem;color:var(--mc-navy)}
-    .mc-comparison-table th{position:sticky;top:0;z-index:1;padding:9px 10px;text-align:left;
-      background:var(--mc-surface);border-bottom:1px solid var(--mc-line);font-weight:700}
+    .mc-comparison-table th{position:sticky;top:0;z-index:3;padding:9px 10px;text-align:left;
+      background:#fff;border-bottom:1px solid var(--mc-line);box-shadow:0 1px 0 #d9d6cf;
+      background-clip:padding-box;font-weight:700}
     .mc-comparison-table td{padding:8px 10px;border-bottom:1px solid var(--mc-line);vertical-align:middle}
     .mc-comparison-table tbody tr:last-child td{border-bottom:0}.mc-comparison-table .num{text-align:right;
       font-variant-numeric:tabular-nums}.mc-comparison-table .empty{text-align:center;color:var(--mc-muted)}
@@ -285,8 +299,8 @@ def main():
 
     start, end = picked
     packaging_filter = None if set(selected_packages) == set(supplier_keys) else selected_packages
-    revision = core.data_revision(con)
-    comparison_data = _load_comparison_cached(
+    revision = _data_revision_cached(con)
+    comparison_data, supplier_rows, factory_rows = _load_comparison_cached(
         con, revision, start, end, tuple(sorted(packaging_filter or []))
     )
     # Detailed report generation is paused. Keep this block intact for later
@@ -346,8 +360,6 @@ def main():
 
         _report_job_status()
 
-    supplier_rows = comparison_rows(comparison_data, "Supplier")
-    factory_rows = comparison_rows(comparison_data, "Factory")
     totals = {
         "allocation": sum(row["Total order"] for row in supplier_rows),
         "actual": sum(row["Actual collected"] for row in supplier_rows),

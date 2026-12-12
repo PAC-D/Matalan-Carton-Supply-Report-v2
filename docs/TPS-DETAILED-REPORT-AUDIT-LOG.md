@@ -109,6 +109,8 @@ This log records implementation decisions and verification evidence for the TPS 
 - Added four interactive comparison cards: TPS allocation, Tracker actual, remaining against allocation and above allocation.
 - Card selection filters both normalized-name Supplier and Factory tables without claiming that an uncollected balance was outsourced.
 - Added one Excel download containing the same visible columns and active-card rows in `Supplier Comparison` and `Factory Comparison` sheets.
+- Changed the comparison cache to retain the prepared dataset and both grouped tables in memory until the data revision, period or packaging-supplier filter changes; revision polling is reused for 30 seconds during rapid navigation.
+- Made the sticky comparison table header and table viewport fully opaque and raised the header stacking layer to prevent scrolling row text from showing through.
 
 ## 2026-12-12 — Bulk builder and intended comparison
 
