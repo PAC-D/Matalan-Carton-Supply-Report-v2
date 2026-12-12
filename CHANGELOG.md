@@ -24,7 +24,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Moved bulk TPS generation to a process-wide single-worker background queue. Navigation no longer interrupts a build, progress/download state survives page changes, and a confirmed replacement cancels the active Supplier or Factory job before the other type can start.
 - Replaced the read-only TPS comparison dataframes with lightweight server-rendered tables so supplier/factory rows appear with the section instead of waiting for a separate client-side grid initialization.
 - Paused the detailed PDF/Excel generator behind a documented disabled feature flag while its allocation methodology is reviewed; all implementation remains preserved. Replaced its UI with four interactive allocation/actual/remaining/above-allocation cards and a two-sheet Supplier/Factory comparison workbook matching the visible tables.
-- Reused the fully prepared TPS/Tracker dataset and supplier/factory comparison rows from an in-memory, revision-aware cache when navigating away and back. Made comparison table headers fully opaque with a higher sticky stacking layer so scrolling rows cannot show through them.
+- Reused the fully prepared TPS/Tracker dataset and supplier/factory comparison rows from an in-memory, revision-aware cache when navigating away and back. Added a small red comparison-loading spinner and rebuilt the table header as a solid sticky layer so scrolling rows cannot show through it.
 
 ### Added
 

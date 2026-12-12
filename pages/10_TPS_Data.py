@@ -162,12 +162,19 @@ def _styles():
     .mc-report-stat:last-child{border-right:0}.mc-report-stat span{color:var(--mc-muted);font-size:.58rem;
       font-weight:800;letter-spacing:.08em;text-transform:uppercase}.mc-report-stat strong{margin-top:4px;
       color:var(--mc-navy);font:800 1.15rem "Manrope",Arial,sans-serif}
+    [class*="st-key-tps_comparison_loader"] [data-testid="stSpinner"]{min-height:26px;gap:7px;
+      color:var(--mc-muted);font-size:.72rem}
+    [class*="st-key-tps_comparison_loader"] [data-testid="stSpinner"] svg{
+      width:16px!important;height:16px!important;color:var(--mc-red)!important;fill:var(--mc-red)!important}
     .mc-comparison-table-wrap{max-height:560px;overflow:auto;border:1px solid var(--mc-line);
-      background:#fff;isolation:isolate}
-    .mc-comparison-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.72rem;color:var(--mc-navy)}
-    .mc-comparison-table th{position:sticky;top:0;z-index:3;padding:9px 10px;text-align:left;
-      background:#fff;border-bottom:1px solid var(--mc-line);box-shadow:0 1px 0 #d9d6cf;
-      background-clip:padding-box;font-weight:700}
+      background:#fff;isolation:isolate;position:relative}
+    .mc-comparison-table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;
+      font-size:.72rem;color:var(--mc-navy);background:#fff}
+    .mc-comparison-table thead{position:sticky;top:0;z-index:20;background:#f7f5f0}
+    .mc-comparison-table th{position:relative;z-index:21;padding:9px 10px;text-align:left;
+      background:#f7f5f0!important;border-bottom:1px solid #d9d6cf;box-shadow:0 1px 0 #d9d6cf;
+      font-weight:700;opacity:1}
+    .mc-comparison-table tbody{position:relative;z-index:1;background:#fff}
     .mc-comparison-table td{padding:8px 10px;border-bottom:1px solid var(--mc-line);vertical-align:middle}
     .mc-comparison-table tbody tr:last-child td{border-bottom:0}.mc-comparison-table .num{text-align:right;
       font-variant-numeric:tabular-nums}.mc-comparison-table .empty{text-align:center;color:var(--mc-muted)}
@@ -300,9 +307,11 @@ def main():
     start, end = picked
     packaging_filter = None if set(selected_packages) == set(supplier_keys) else selected_packages
     revision = _data_revision_cached(con)
-    comparison_data, supplier_rows, factory_rows = _load_comparison_cached(
-        con, revision, start, end, tuple(sorted(packaging_filter or []))
-    )
+    with st.container(key="tps_comparison_loader"):
+        with st.spinner("Loading comparison…"):
+            comparison_data, supplier_rows, factory_rows = _load_comparison_cached(
+                con, revision, start, end, tuple(sorted(packaging_filter or []))
+            )
     # Detailed report generation is paused. Keep this block intact for later
     # methodology review; the feature flag prevents any worker or UI execution.
     if REPORT_GENERATION_ENABLED:
