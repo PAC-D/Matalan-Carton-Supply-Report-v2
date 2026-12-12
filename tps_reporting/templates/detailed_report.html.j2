@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+{{ font_css }}
+:root{--navy:#0a203b;--panel:#0c2745;--red:#bd1235;--red2:#d52246;--paper:#f3f0e9;--ink:#102238;--text:#334356;--muted:#6f7881;--line:#d9d6cf;--green:#26734d;--amber:#a85d00}
+*{box-sizing:border-box;margin:0;padding:0}
+@page{size:A4;margin:20mm 0 14mm}
+@page wide{size:297mm 210mm;margin:19mm 0 13mm}
+html,body{background:#fff;color:var(--ink);font-family:"DM Sans",Arial,sans-serif;font-size:10px;line-height:1.35;font-variant-numeric:tabular-nums;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.sheet{padding:0 10mm}
+.page{min-height:261mm;break-after:page;position:relative}
+.eyebrow{color:var(--red);font:700 8px/1 "DM Sans";letter-spacing:1.5px;text-transform:uppercase}
+h1,h2,h3{font-family:"Manrope",Arial,sans-serif;color:var(--navy)}
+.titlebar{height:22mm;display:flex;justify-content:space-between;align-items:center;border-top:3px solid var(--red);border-bottom:1px solid var(--line);padding:0 4mm;margin-bottom:5mm}
+.titlebar h1{font-size:23px;line-height:1.05;letter-spacing:-.5px;margin-top:3px}
+.period{border:1px solid var(--navy);padding:7px 12px;color:var(--navy);font-weight:800;text-transform:uppercase;letter-spacing:.5px;background:#fff}
+.hero{display:grid;grid-template-columns:1.45fr .55fr;min-height:53mm;border:1px solid var(--navy);background:var(--paper);position:relative;overflow:hidden}
+.hero:before{content:"";position:absolute;inset:0;background-image:linear-gradient(rgba(10,32,59,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(10,32,59,.035) 1px,transparent 1px);background-size:18px 18px}
+.hero-main{position:relative;padding:10mm 8mm;border-right:1px solid var(--navy)}
+.hero-main .label{color:var(--red);font-weight:800;text-transform:uppercase;letter-spacing:1px;font-size:8px}
+.hero-main .name{font:800 24px/1.15 "Manrope";color:var(--navy);margin:5px 0 7px;max-width:125mm}
+.hero-main .meta{display:flex;gap:6px;flex-wrap:wrap}.hero-main .meta span{background:#fff;border-left:3px solid var(--red);padding:4px 8px;color:var(--text)}
+.hero-status{position:relative;background:var(--navy);color:#fff;display:flex;flex-direction:column;justify-content:center;align-items:flex-end;padding:8mm}
+.hero-status small{font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#aebdca}.hero-status strong{font:800 20px/1.1 "Manrope";text-align:right;margin-top:4px}.hero-status i{display:block;width:26px;height:3px;background:var(--red2);margin-top:9px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);border-top:0;margin-bottom:5mm}
+.kpi{min-height:26mm;padding:5mm;border-right:1px solid var(--line);background:#fff}.kpi:last-child{border:0}.kpi span{display:block;color:var(--muted);font-size:7px;font-weight:800;letter-spacing:.8px;text-transform:uppercase}.kpi strong{display:block;font:800 22px/1 "Manrope";color:var(--navy);margin:6px 0 4px}.kpi small{color:var(--muted)}.kpi.alert{border-top:3px solid var(--red)}
+.charts{display:grid;grid-template-rows:1fr 1fr;gap:4mm;height:118mm}.chart-card{border:1px solid var(--line);padding:4mm;background:#fff;min-height:0}.chart-card h3{font-size:11px;display:flex;justify-content:space-between}.chart-card h3 small{font:600 8px "DM Sans";color:var(--muted)}.chart-card svg{display:block;width:100%;height:calc(100% - 14px);margin-top:2px}.chart-card svg text{font:7px "DM Sans";fill:var(--muted)}.chart-row{display:grid;grid-template-columns:1fr 1fr;gap:4mm;min-height:0}
+.section-title{display:flex;align-items:center;gap:9px;font:800 14px "Manrope";color:var(--navy);margin:1mm 0 3mm;break-after:avoid}.section-title:before{content:"";width:4px;height:17px;background:var(--red)}.section-title:after{content:"";height:1px;background:var(--line);flex:1}.section-title small{font:700 8px "DM Sans";color:var(--muted);text-transform:uppercase;letter-spacing:.6px}.block+.block{margin-top:6mm}
+table{width:100%;border-collapse:collapse;font-size:8px;line-height:1.25}thead{display:table-header-group}tr{break-inside:avoid}th{background:var(--navy);color:#fff;padding:5px 5px;text-align:left;font-size:6.8px;text-transform:uppercase;letter-spacing:.35px;vertical-align:bottom}td{border-bottom:1px solid var(--line);padding:4px 5px;color:var(--text);vertical-align:top}.num{text-align:right}.subject{font-weight:700;color:var(--navy)}
+.status{display:inline-block;padding:2px 5px;border-left:3px solid currentColor;font-weight:800;font-size:6.5px;text-transform:uppercase;letter-spacing:.3px;white-space:nowrap}.status.ok{color:var(--green);background:#e9f4ee}.status.bad{color:var(--red);background:#f8e8ec}.status.warn{color:var(--amber);background:#f8efe3}.status.muted{color:var(--muted);background:#eef0f2}
+.summary-grid{display:grid;grid-template-columns:1fr 1fr;gap:5mm}.summary-grid .full{grid-column:1/-1}
+.notes-page{break-before:page;padding-top:2mm}.note-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:5mm}.note-card{border:1px solid var(--line);padding:5mm;background:#fff}.note-card.accent{border-top:3px solid var(--red);background:var(--paper)}.note-card h3{font-size:12px;margin-bottom:3mm}.note-card ul{list-style:none}.note-card li{padding:0 0 2.5mm 12px;position:relative;color:var(--text)}.note-card li:before{content:"";position:absolute;left:0;top:4px;width:5px;height:5px;background:var(--red)}.source-list{font-size:8px;word-break:break-word}.source-list div+div{margin-top:4px;padding-top:4px;border-top:1px solid var(--line)}
+.wide{page:wide;break-before:page}.wide .section-title{margin-top:1mm}.wide table{table-layout:fixed;font-size:6px;line-height:1.12}.wide th{font-size:5.3px;padding:3px}.wide td{padding:2.5px 3px;overflow-wrap:anywhere}.wide .empty{padding:10mm;border:1px solid var(--line);color:var(--muted);text-align:center}
+.wide-density col:nth-child(1){width:20px}.wide-density col:nth-child(2){width:48px}.wide-density col:nth-child(3){width:42px}.wide-density col:nth-child(4){width:75px}.wide-density col:nth-child(5){width:95px}.wide-density col:nth-child(6),.wide-density col:nth-child(7){width:50px}.wide-density col:nth-child(8){width:40px}.wide-density col:nth-child(9){width:55px}.wide-density col:nth-child(10),.wide-density col:nth-child(11),.wide-density col:nth-child(12){width:40px}.wide-density col:nth-child(13),.wide-density col:nth-child(14){width:48px}.wide-density col:nth-child(15){width:62px}.wide-density col:nth-child(16),.wide-density col:nth-child(17){width:48px}.wide-density col:nth-child(18){width:95px}.wide-density col:nth-child(19),.wide-density col:nth-child(20){width:58px}.wide-density col:nth-child(21){width:58px}.wide-density col:nth-child(22){width:65px}
+.wide-tracker col:nth-child(1){width:20px}.wide-tracker col:nth-child(2),.wide-tracker col:nth-child(3){width:48px}.wide-tracker col:nth-child(4){width:58px}.wide-tracker col:nth-child(5),.wide-tracker col:nth-child(6){width:82px}.wide-tracker col:nth-child(7){width:95px}.wide-tracker col:nth-child(8),.wide-tracker col:nth-child(9){width:58px}.wide-tracker col:nth-child(10){width:35px}.wide-tracker col:nth-child(11){width:42px}.wide-tracker col:nth-child(12),.wide-tracker col:nth-child(13),.wide-tracker col:nth-child(14){width:50px}.wide-tracker col:nth-child(15){width:62px}.wide-tracker col:nth-child(16){width:42px}.wide-tracker col:nth-child(17),.wide-tracker col:nth-child(18),.wide-tracker col:nth-child(19){width:45px}.wide-tracker col:nth-child(20){width:75px}.wide-tracker col:nth-child(21){width:60px}
+</style>
+</head>
+<body>
+<div class="sheet">
+  <section class="page">
+    <div class="titlebar">
+      <div><div class="eyebrow">TPS detailed {{ report_level_lower }} report</div><h1>Matalan Carton Supply Report</h1></div>
+      <div class="period">{{ period_label }}</div>
+    </div>
+    <div class="hero">
+      <div class="hero-main">
+        <div class="label">{{ entity_label }}</div>
+        <div class="name">{{ entity_name }}</div>
+        <div class="meta"><span>{{ origin_countries }}</span><span>{{ factory_count }} factories</span><span>{{ packaging_supplier_count }} packaging suppliers</span></div>
+      </div>
+      <div class="hero-status"><small>Allocation status</small><strong>{{ subject.Status }}</strong><i></i></div>
+    </div>
+    <div class="kpis">
+      <div class="kpi alert"><span>Total order</span><strong>{{ number(subject['Total order']) }}</strong><small>Density cartons</small></div>
+      <div class="kpi"><span>Actual collected</span><strong>{{ number(subject['Actual collected']) }}</strong><small>Tracker cartons</small></div>
+      <div class="kpi"><span>Variance</span><strong>{{ number(subject.Variance) }}</strong><small>Actual minus order</small></div>
+      <div class="kpi"><span>Average monthly need</span><strong>{{ number(subject['Average monthly need']) }}</strong><small>{{ months|length }} inclusive month(s)</small></div>
+    </div>
+    <div class="charts">
+      <div class="chart-card"><h3>Monthly order vs actual collection <small>Cartons</small></h3>{{ monthly_chart }}</div>
+      <div class="chart-row">
+        <div class="chart-card"><h3>Monthly collection rate <small>0–150%</small></h3>{{ rate_chart }}</div>
+        <div class="chart-card"><h3>Packaging supplier distribution <small>Actual, else ordered</small></h3>{{ distribution_chart }}</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="page">
+    <div class="titlebar"><div><div class="eyebrow">Operational comparison</div><h1>{{ entity_name }}</h1></div><div class="period">{{ period_label }}</div></div>
+    <div class="summary-grid">
+      <div class="block">
+        <div class="section-title">Associated {{ associated_label }} <small>{{ associated_rows|length }}</small></div>
+        <table><thead><tr><th>{{ associated_label[:-1] }}</th><th class="num">Order</th><th class="num">Actual</th><th class="num">Avg/month</th><th class="num">Variance</th><th>Status</th></tr></thead><tbody>
+        {% for row in associated_rows %}<tr><td class="subject">{{ row.Name }}</td><td class="num">{{ number(row['Total order']) }}</td><td class="num">{{ number(row['Actual collected']) }}</td><td class="num">{{ number(row['Average monthly need']) }}</td><td class="num">{{ number(row.Variance) }}</td><td><span class="status {{ status_class(row.Status) }}">{{ row.Status }}</span></td></tr>{% endfor %}
+        </tbody></table>
+      </div>
+      <div class="block">
+        <div class="section-title">Packaging suppliers <small>{{ packaging_rows|length }}</small></div>
+        <table><thead><tr><th>Packaging supplier</th><th class="num">Order</th><th class="num">Actual</th><th class="num">Remaining</th><th class="num">Over</th><th>Status</th></tr></thead><tbody>
+        {% for row in packaging_rows %}<tr><td class="subject">{{ row.Name }}</td><td class="num">{{ number(row['Total order']) }}</td><td class="num">{{ number(row['Actual collected']) }}</td><td class="num">{{ number(row.Remaining) }}</td><td class="num">{{ number(row['Over collected']) }}</td><td><span class="status {{ status_class(row.Status) }}">{{ row.Status }}</span></td></tr>{% endfor %}
+        </tbody></table>
+      </div>
+      <div class="block full">
+        <div class="section-title">Monthly requirements <small>{{ months|length }} month(s)</small></div>
+        <table><thead><tr><th>Month</th><th class="num">Total order</th><th class="num">Actual collected</th><th class="num">Variance</th><th class="num">Collection rate</th><th>Status</th></tr></thead><tbody>
+        {% for row in monthly_rows %}<tr><td class="subject">{{ row.Month }}</td><td class="num">{{ number(row['Total order']) }}</td><td class="num">{{ number(row['Actual collected']) }}</td><td class="num">{{ number(row.Variance) }}</td><td class="num">{{ number(row['Collection rate'],1) }}{% if row['Collection rate'] is not none %}%{% endif %}</td><td><span class="status {{ status_class(row.Status) }}">{{ row.Status }}</span></td></tr>{% endfor %}
+        </tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <section class="page notes-page">
+    <div class="titlebar"><div><div class="eyebrow">Exceptions &amp; definitions</div><h1>Report methodology</h1></div><div class="period">{{ period_label }}</div></div>
+    <div class="note-grid">
+      <div class="note-card accent">
+        <h3>Calculation definitions</h3>
+        <ul>
+          <li><b>Total order</b> is the sum of Density/TPS Number of cartons.</li>
+          <li><b>Actual collected</b> is the sum of Tracker Carton QTY.</li>
+          <li><b>Variance</b> is actual collected minus total order.</li>
+          <li><b>Average monthly need</b> is total Density order divided by the inclusive calendar months in this report period.</li>
+          <li><b>Over allocation</b> means actual collection exceeds the Density order.</li>
+          <li>Names are matched deterministically after case, punctuation and spacing normalization. No fuzzy match is applied.</li>
+        </ul>
+      </div>
+      <div class="note-card">
+        <h3>Source files</h3>
+        <div class="source-list">{% for file in source_files %}<div>{{ file }}</div>{% else %}<div>No source file recorded.</div>{% endfor %}</div>
+      </div>
+    </div>
+    <div class="block">
+      <div class="section-title">Unmatched names <small>{{ unmatched_rows|length }} review item(s)</small></div>
+      {% if unmatched_rows %}<table><thead><tr><th>Level</th><th>Name</th><th>Found in</th><th class="num">Cartons</th><th>Normalized key</th><th>Source files</th></tr></thead><tbody>
+      {% for row in unmatched_rows %}<tr><td>{{ row.Level }}</td><td class="subject">{{ row.Name }}</td><td>{{ row['Found in'] }}</td><td class="num">{{ number(row.Cartons) }}</td><td>{{ row['Normalized match key'] }}</td><td>{{ row['Source files'] }}</td></tr>{% endfor %}
+      </tbody></table>{% else %}<div class="note-card">All comparable names match between Density and Tracker for this report subject.</div>{% endif %}
+    </div>
+  </section>
+
+  <section class="wide">
+    <div class="section-title">Density order details <small>{{ density_detail|length }} source row(s) · {{ entity_name }}</small></div>
+    {% if density_detail %}<table class="wide-density"><colgroup>{% for _ in range(22) %}<col>{% endfor %}</colgroup><thead><tr><th>SL</th><th>Planned ship</th><th>Supplier code</th><th>Supplier</th><th>Factory</th><th>Supplier PO</th><th>Child PO</th><th>Line</th><th>Size</th><th class="num">PO Qty</th><th class="num">Pieces / outer</th><th class="num">Cartons</th><th>Carton type</th><th>Outer carton type</th><th>Dimensions mm</th><th>Origin country</th><th>Origin port</th><th>Packaging supplier</th><th>Workflow</th><th>Confirmation</th><th>Submission date</th><th>Source file</th></tr></thead><tbody>
+    {% for row in density_detail %}<tr><td>{{ loop.index }}</td><td>{{ fmt_date(row['Planned Ship Date']) }}</td><td>{{ row.SupplierCode or '—' }}</td><td class="subject">{{ row.Supplier or '—' }}</td><td>{{ row.Factory or '—' }}</td><td>{{ row['Supplier PO'] or '—' }}</td><td>{{ row['Child PO'] or '—' }}</td><td>{{ row['Line Code'] or '—' }}</td><td>{{ row.Size or '—' }}</td><td class="num">{{ number(row['PO Qty']) }}</td><td class="num">{{ number(row['Pieces Per Outer']) }}</td><td class="num">{{ number(row['Number of cartons']) }}</td><td>{{ row['Carton Type'] or '—' }}</td><td>{{ row['Outer Carton Type'] or '—' }}</td><td>{{ number(row['Outer Carton Length (mm)']) }}×{{ number(row['Outer Carton Width (mm)']) }}×{{ number(row['Outer Carton Height (mm)']) }}</td><td>{{ row['Origin Country'] or '—' }}</td><td>{{ row['Origin Port'] or '—' }}</td><td>{{ row['Packaging Supplier'] or '—' }}</td><td>{{ row['Workflow Status'] or '—' }}</td><td>{{ row['Packaging Confirmation Status'] or '—' }}</td><td>{{ fmt_date(row['Packaging Confirmation Supplier Submission Date Stamp']) }}</td><td>{{ row['Source file'] or '—' }}</td></tr>{% endfor %}
+    </tbody></table>{% else %}<div class="empty">No Density rows for this subject and period.</div>{% endif %}
+  </section>
+
+  <section class="wide">
+    <div class="section-title">Tracker collection details <small>{{ tracker_detail|length }} source row(s) · {{ entity_name }}</small></div>
+    {% if tracker_detail %}<table class="wide-tracker"><colgroup>{% for _ in range(21) %}<col>{% endfor %}</colgroup><thead><tr><th>SL</th><th>Shipment</th><th>PO received</th><th>Matalan PO</th><th>Supplier</th><th>Factory</th><th>Packaging supplier</th><th>eBiz customer ref</th><th>eBiz SO</th><th>Type</th><th class="num">Carton QTY</th><th>Style</th><th>Flute</th><th>Selection</th><th>Dimensions mm</th><th class="num">Area sqm</th><th class="num">Unit price</th><th class="num">Final price</th><th class="num">Total amount</th><th>Note</th><th>Source file</th></tr></thead><tbody>
+    {% for row in tracker_detail %}<tr><td>{{ loop.index }}</td><td>{{ fmt_date(row['Shipment Date']) }}</td><td>{{ fmt_date(row['PO Received Date']) }}</td><td>{{ row['Matalan Product PO#'] or '—' }}</td><td class="subject">{{ row['Supplier Name'] or '—' }}</td><td>{{ row['Factory Name'] or '—' }}</td><td>{{ row['Packaging Supplier Name'] or '—' }}</td><td>{{ row['eBiz Customer Reference #'] or '—' }}</td><td>{{ row['eBiz Sales Order #'] or '—' }}</td><td>{{ row['Carton Type'] }}</td><td class="num">{{ number(row['Carton QTY']) }}</td><td>{{ row['Carton Style'] or '—' }}</td><td>{{ row.FLUTE or '—' }}</td><td>{{ row['Carton Selection'] or '—' }}</td><td>{{ number(row['Length(mm)']) }}×{{ number(row['Width(mm)']) }}×{{ number(row['Height(mm)']) }}</td><td class="num">{{ number(row['Area(sqm)'],3) }}</td><td class="num">{{ number(row["Carton's Unit Price (USD,EXW w/VAT)"],2) }}</td><td class="num">{{ number(row['Final Price, USD/CTN'],2) }}</td><td class="num">{{ number(row['Total Amount'],2) }}</td><td>{{ row.NOTE or '—' }}</td><td>{{ row['Source file'] or '—' }}</td></tr>{% endfor %}
+    </tbody></table>{% else %}<div class="empty">No Tracker rows for this subject and period.</div>{% endif %}
+  </section>
+</div>
+</body>
+</html>

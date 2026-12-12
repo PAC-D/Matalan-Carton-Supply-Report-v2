@@ -25,7 +25,7 @@ for hosting.
 | Reports | **Rebate report** | Live Standard/Custom carton details and rebate totals, for all tracker rows or only rows with an eBiz SO#, with PDF and Excel downloads |
 | Manage | **Tracker data** | Edit imported `TRACK_STD` and `TRACK_CUS` rows, and delete selected rows, a supplier's month, or everything from one imported file |
 | Manage | **eBiz data** | View, edit and delete imported eBiz vendor rows; SO_1/SO_2 and the vendor key are recalculated on save |
-| Manage | **TPS Data** | Compare Approved and Not Approved Density allocations with actual Tracker supply, inspect each supplier's supply position, and download card-filtered Excel data |
+| Manage | **TPS Data** | Generate detailed supplier- or factory-wise TPS allocation reports as branded PDF/Excel files, with multi-report ZIP downloads |
 | Manage | **Rates** | Maintain date-effective PACD and Matalan rebate percentages |
 | Manage | **Data import** | Import tracker workbooks, Density reports, review suspicious dates and update eBiz vendor data |
 
@@ -46,7 +46,7 @@ appears in navigation and the Matalan wordmark appears in the top bar.
 - Maintains date-effective PACD and Matalan rebate rates.
 - Imports all current eBiz vendor exports as one atomic replacement.
 - Incrementally imports CSV/XLSX Density reports, keeps upload history, and updates active PO/line rows without deleting records absent from a later upload.
-- Compares Density `Number of cartons` by planned ship date with Tracker `Carton QTY` by shipment date, keeping Approved and Not Approved allocation side by side.
+- Compares Density `Number of cartons` by planned ship date with Tracker `Carton QTY` by shipment date and generates supplier- or factory-wise TPS reports with monthly requirements, variance/status, unmatched names and complete source-detail annexes.
 - Creates Summary, Full Tracker, Raw Data, Shipment Tracking, Discrepancy and
   Cross Reference reports. Every PDF report also comes as an Excel workbook
   with the same rows and totals.
@@ -91,6 +91,7 @@ py -3.14 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
+python -m playwright install chromium
 $env:DATABASE_URL = "postgresql://postgres:postgres@localhost:5432/postgres"
 python -m streamlit run app.py --server.address localhost --server.port 8501
 ```

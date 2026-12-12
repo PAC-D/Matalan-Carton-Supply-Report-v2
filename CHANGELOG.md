@@ -17,6 +17,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Reworked the TPS filter into a compact reference-inspired control: comparison dates and a live selected-supplier count share the top bar, while the searchable native supplier selector uses dense crimson chips with balanced row spacing.
 - Compressed the TPS filter further: reduced date/search/chip heights, packed supplier chips without artificial justification gaps, removed the native trailing clear control, and added a functional clear-all × beside the selected count.
 - Corrected the TPS zero-selection state so the native and custom search prompts never overlap and the empty chip area collapses to a single compact search row.
+- Replaced the legacy TPS KPI cards, detail table and chart with a compact allocation-monitoring report. The TPS page now compares Density orders with Tracker collection by supplier and factory, calculates average monthly need and variance/status, exposes unmatched names, supports table search, and downloads all four views in one workbook; core storage and import workflows remain unchanged.
+- Replaced that interim TPS comparison report with the final detailed report generator: supplier- and factory-wise PDF/Excel outputs, multi-subject ZIP downloads, Matalan/PACD-branded mixed-orientation PDFs, nine-sheet workbooks, monthly charts, operational comparisons, unmatched-name review, full Density/Tracker annexes, revision-aware caching and isolated report-generation tests. No import or database behaviour changed.
+- Added the intended normalized-name TPS/Tracker comparison by supplier and factory, showing TPS allocated cartons, Tracker collected cartons, average monthly requirement, variance and status. The one-row bulk builder generates every supplier or every factory in one ZIP with separate `PDF/` and `Excel/` folders; full source details load only after submission and generated outputs are revision-cached.
 
 ### Added
 
