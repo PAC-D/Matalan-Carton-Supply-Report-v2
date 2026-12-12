@@ -89,7 +89,12 @@ _DASHBOARD_CARD_COMPONENT = components_v2.component(
             card.classList.remove('selected-now');
             void card.offsetWidth;
             card.classList.add('selected-now');
-            setStateValue('selected', tile.id);
+            if (data.clientFilterSelector) {
+              document.querySelectorAll(data.clientFilterSelector).forEach((target) => {
+                target.dataset.active = String(tile.id);
+              });
+            }
+            if (data.notifySelection !== false) setStateValue('selected', tile.id);
           };
         });
       }
@@ -870,7 +875,6 @@ label,[data-testid="stWidgetLabel"] p { color:#344355 !important; font-weight:70
   border:1px dashed #9aa2a8; border-radius:0 !important; }
 [data-testid="stAlert"] { color:var(--mc-text); background:rgba(255,255,255,.58);
   border-radius:0 !important; border-left-width:3px; box-shadow:none; }
-[data-testid="stProgress"]>div>div { background:var(--mc-red); }
 [data-testid="stCaptionContainer"] { color:var(--mc-muted); }
 
 @media (max-width:900px) {
@@ -998,7 +1002,9 @@ def dashboard_metric_grid(tiles: list[dict], columns: int | None = None) -> None
 
 
 def dashboard_interactive_metric_grid(
-        tiles: list[dict], key: str, default: str = "all", columns: int = 4) -> str:
+        tiles: list[dict], key: str, default: str = "all", columns: int = 4,
+        client_filter_selector: str | None = None,
+        notify_selection: bool = True) -> str:
     """Render stable metric cards that rerun only their containing fragment."""
     valid = {str(tile.get("id", index)) for index, tile in enumerate(tiles)}
     state_key = f"{key}_active"
@@ -1026,7 +1032,11 @@ def dashboard_interactive_metric_grid(
 
     result = _DASHBOARD_CARD_COMPONENT(
         key=component_key,
-        data={"tiles": payload, "active": active, "columns": max(1, min(int(columns), 6))},
+        data={
+            "tiles": payload, "active": active, "columns": max(1, min(int(columns), 6)),
+            "clientFilterSelector": client_filter_selector,
+            "notifySelection": notify_selection,
+        },
         default={"selected": active},
         on_selected_change=sync_selected_card,
     )

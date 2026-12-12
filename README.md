@@ -25,7 +25,7 @@ for hosting.
 | Reports | **Rebate report** | Live Standard/Custom carton details and rebate totals, for all tracker rows or only rows with an eBiz SO#, with PDF and Excel downloads |
 | Manage | **Tracker data** | Edit imported `TRACK_STD` and `TRACK_CUS` rows, and delete selected rows, a supplier's month, or everything from one imported file |
 | Manage | **eBiz data** | View, edit and delete imported eBiz vendor rows; SO_1/SO_2 and the vendor key are recalculated on save |
-| Manage | **TPS Data** | Generate detailed supplier- or factory-wise TPS allocation reports as branded PDF/Excel files, with multi-report ZIP downloads |
+| Manage | **TPS Data** | Compare TPS allocation with Tracker collection by supplier and factory, focus exceptions through interactive cards, and download the visible comparison as a two-sheet workbook |
 | Manage | **Rates** | Maintain date-effective PACD and Matalan rebate percentages |
 | Manage | **Data import** | Import tracker workbooks, Density reports, review suspicious dates and update eBiz vendor data |
 
@@ -46,7 +46,7 @@ appears in navigation and the Matalan wordmark appears in the top bar.
 - Maintains date-effective PACD and Matalan rebate rates.
 - Imports all current eBiz vendor exports as one atomic replacement.
 - Incrementally imports CSV/XLSX Density reports, keeps upload history, and updates active PO/line rows without deleting records absent from a later upload.
-- Compares Density `Number of cartons` by planned ship date with Tracker `Carton QTY` by shipment date and generates supplier- or factory-wise TPS reports with monthly requirements, variance/status, unmatched names and complete source-detail annexes.
+- Compares Density `Number of cartons` by planned ship date with Tracker `Carton QTY` by shipment date using normalized supplier/factory names, showing allocation, actual collection, monthly requirement, variance and status.
 - Creates Summary, Full Tracker, Raw Data, Shipment Tracking, Discrepancy and
   Cross Reference reports. Every PDF report also comes as an Excel workbook
   with the same rows and totals.

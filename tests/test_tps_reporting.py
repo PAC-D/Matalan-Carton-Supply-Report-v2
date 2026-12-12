@@ -2,10 +2,12 @@ from datetime import date
 from io import BytesIO
 
 from openpyxl import load_workbook
+import pytest
 
 from tps_reporting.data import build_report_context, entity_options, normalise_name
 from tps_reporting.excel import render_workbook
 from tps_reporting.pdf import _render_html
+from tps_reporting import jobs
 
 
 def row(supplier, factory, packaging, when, quantity, detail=None):
@@ -103,3 +105,32 @@ def test_html_is_matalan_specific_and_contains_both_annexes():
         assert text.casefold() in output.casefold()
     for forbidden in ("Primark", "Dean Moss", "Compliance Report (Initial Lines Only)"):
         assert forbidden not in output
+
+
+def test_background_job_replacement_cancels_the_active_job(monkeypatch):
+    submitted = []
+
+    class Executor:
+        def submit(self, function, job):
+            submitted.append((function, job))
+
+    monkeypatch.setattr(jobs, "_executor", Executor())
+    monkeypatch.setattr(jobs, "_current_job", None)
+    first = jobs.start_job(
+        "Supplier", date(2026, 1, 1), date(2026, 1, 31), [], ["one"]
+    )
+    first_job = submitted[0][1]
+    assert first["status"] == "queued"
+    assert jobs.active_job()["level"] == "Supplier"
+
+    replacement = jobs.replace_job(
+        "Factory", date(2026, 1, 1), date(2026, 1, 31), [], ["factory-one"]
+    )
+    assert first_job.cancel_event.is_set()
+    assert first_job.status == "cancelling"
+    assert replacement["level"] == "Factory"
+    assert jobs.active_job()["job_id"] == replacement["job_id"]
+    with pytest.raises(jobs.JobConflict):
+        jobs.start_job(
+            "Supplier", date(2026, 1, 1), date(2026, 1, 31), [], ["two"]
+        )

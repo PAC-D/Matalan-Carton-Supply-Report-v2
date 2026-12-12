@@ -141,6 +141,8 @@ Use one compact report row:
 - One ZIP contains a `PDF/` folder and an `Excel/` folder, with one matching file per subject.
 - No individual-subject selection or one-by-one download workflow is exposed.
 - Progress remains visible throughout the bulk build and successful files are retained if one subject fails.
+- Generation runs in one process-wide background worker and continues across page navigation.
+- Supplier and Factory bulk jobs are mutually exclusive. Starting another job requires explicit confirmation; confirmation cancels the active job and queues the replacement.
 
 ### 3.5 Filename contract
 

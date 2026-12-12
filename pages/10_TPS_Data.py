@@ -1,44 +1,29 @@
 """TPS detailed supplier/factory report generation page."""
 
+from html import escape
 from io import BytesIO
-import re
-import zipfile
 
 import streamlit as st
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
 
 import core
 from tps_reporting import (
-    build_report_context, comparison_rows, entity_options, load_comparison_dataset,
-    load_dataset, render_pdf, render_workbook,
+    comparison_rows, entity_options, load_comparison_dataset,
 )
-from tps_reporting.pdf import close_browser
-from web_ui import page, report_page_header
+from web_ui import dashboard_interactive_metric_grid, page, report_page_header
 
 
-REPORT_VERSION = "matalan-tps-detailed-v1"
+# Detailed per-entity PDF/Excel generation is intentionally disabled while its
+# allocation methodology is reviewed. The implementation and worker imports are
+# preserved below so they can be re-enabled later without reconstructing them.
+REPORT_GENERATION_ENABLED = False
+if REPORT_GENERATION_ENABLED:  # pragma: no cover - paused pending methodology review
+    from tps_reporting.jobs import JobConflict, active_job, replace_job, snapshot, start_job
 
 
 def clear_tps_suppliers():
     st.session_state["tps_supplier_filter"] = []
-
-
-def _safe_name(value):
-    value = re.sub(r'[\\/:*?"<>|]+', "_", str(value)).strip().rstrip(". ")
-    return value or "Unknown"
-
-
-def _build_key(start, end, packaging_keys, supplier_keys, factory_keys):
-    return (
-        REPORT_VERSION, str(start), str(end), tuple(sorted(packaging_keys or [])),
-        tuple(sorted(supplier_keys)), tuple(sorted(factory_keys)),
-    )
-
-
-@st.cache_data(show_spinner=False, max_entries=8)
-def _load_dataset_cached(_con, revision, start, end, packaging_keys):
-    """Avoid re-querying and rebuilding all TPS source rows on UI reruns."""
-    del revision
-    return load_dataset(_con, start, end, list(packaging_keys) or None)
 
 
 @st.cache_data(show_spinner=False, max_entries=8)
@@ -47,57 +32,90 @@ def _load_comparison_cached(_con, revision, start, end, packaging_keys):
     return load_comparison_dataset(_con, start, end, list(packaging_keys) or None)
 
 
-def _cached_report(con, context, packaging_keys, kind):
-    key = core.cache_key(
-        "tps-detailed-report", core.data_revision(con), REPORT_VERSION,
-        context["report_level"], context["entity_key"], str(context["start"]), str(context["end"]),
-        sorted(packaging_keys or []), kind,
+def _comparison_table(rows, level):
+    body = []
+    for row in rows:
+        filters = " ".join(
+            filter_id for filter_id, field in (
+                ("allocation", "Total order"),
+                ("actual", "Actual collected"),
+                ("remaining", "Remaining"),
+                ("above", "Over collected"),
+            ) if (row.get(field) or 0) > 0
+        )
+        body.append(
+            f"<tr data-filters='{filters}'>"
+            f"<td>{escape(str(row['Name']))}</td>"
+            f"<td class='num'>{row['Total order']:,.0f}</td>"
+            f"<td class='num'>{row['Actual collected']:,.0f}</td>"
+            f"<td class='num'>{row['Average monthly need']:,.0f}</td>"
+            f"<td class='num'>{row['Variance']:+,.0f}</td>"
+            f"<td><span class='mc-comparison-status'>{escape(row['Status'])}</span></td>"
+            "</tr>"
+        )
+    if not body:
+        body.append("<tr><td colspan='6' class='empty'>No matching records.</td></tr>")
+    return (
+        "<div class='mc-comparison-table-wrap' data-active='allocation'>"
+        "<table class='mc-comparison-table'>"
+        f"<thead><tr><th>{level}</th><th>TPS allocated cartons</th>"
+        "<th>Tracker collected cartons</th><th>Monthly required cartons</th>"
+        "<th>Variance</th><th>Status</th></tr></thead><tbody>"
+        + "".join(body)
+        + "</tbody></table></div>"
     )
-    cached = core.cache_get(con, key)
-    if cached is not None:
-        return cached
-    content = render_pdf(context) if kind == "pdf" else render_workbook(context)
-    core.cache_set(con, key, "tps-detailed-report", content, max_entries=300)
-    return content
 
 
-def _report_files(con, dataset, selections, packaging_keys, progress=None):
-    files, failures = [], []
-    try:
-        total = len(selections)
-        for index, (level, entity_key) in enumerate(selections, 1):
-            context = build_report_context(dataset, level, entity_key)
-            stem = (
-                f"Matalan_TPS_{level}_{_safe_name(context['entity_name'])}_"
-                f"{context['start']}_to_{context['end']}"
-            )
-            try:
-                pdf = _cached_report(con, context, packaging_keys, "pdf")
-                xlsx = _cached_report(con, context, packaging_keys, "xlsx")
-                files.extend([
-                    (f"PDF/{stem}.pdf", pdf, "application/pdf"),
-                    (f"Excel/{stem}.xlsx", xlsx,
-                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
-                ])
-            except Exception as exc:
-                failures.append(f"{context['entity_name']}: {exc}")
-            if progress is not None:
-                progress.progress(index / total, text=f"Generated {index} of {total}")
-    finally:
-        close_browser()
-    return files, failures
+COMPARISON_COLUMNS = (
+    ("Name", None),
+    ("Total order", "TPS allocated cartons"),
+    ("Actual collected", "Tracker collected cartons"),
+    ("Average monthly need", "Monthly required cartons"),
+    ("Variance", None),
+    ("Status", None),
+)
 
 
-def _zip_files(files, failures):
+def _comparison_workbook(supplier_rows, factory_rows):
+    workbook = Workbook()
+    workbook.remove(workbook.active)
+    for title, rows in (("Supplier Comparison", supplier_rows),
+                        ("Factory Comparison", factory_rows)):
+        sheet = workbook.create_sheet(title)
+        subject = "Supplier" if title.startswith("Supplier") else "Factory"
+        headers = [subject] + [label or field for field, label in COMPARISON_COLUMNS[1:]]
+        sheet.append(headers)
+        for cell in sheet[1]:
+            cell.fill = PatternFill("solid", fgColor="071B33")
+            cell.font = Font(name="Arial", size=10, bold=True, color="FFFFFF")
+            cell.alignment = Alignment(vertical="center")
+        for row in rows:
+            sheet.append([row.get(field) for field, _ in COMPARISON_COLUMNS])
+        sheet.freeze_panes = "A2"
+        sheet.auto_filter.ref = sheet.dimensions
+        widths = (34, 22, 24, 24, 16, 20)
+        for index, width in enumerate(widths, 1):
+            sheet.column_dimensions[chr(64 + index)].width = width
+        for row in sheet.iter_rows(min_row=2, min_col=2, max_col=5):
+            for cell in row:
+                cell.number_format = "#,##0;[Red]-#,##0"
     output = BytesIO()
-    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr("PDF/", b"")
-        archive.writestr("Excel/", b"")
-        for name, content, _ in files:
-            archive.writestr(name, content)
-        if failures:
-            archive.writestr("GENERATION_ERRORS.txt", "\n".join(failures))
+    workbook.save(output)
     return output.getvalue()
+
+
+def _job_progress(job):
+    percent = max(0, min(100, round(float(job["progress"]) * 100)))
+    st.html(
+        "<div class='mc-job-progress'>"
+        "<div class='mc-job-progress__label'>"
+        f"<span>{escape(job['message'])}</span><strong>{percent}%</strong>"
+        "</div>"
+        f"<div class='mc-job-progress__track' role='progressbar' aria-valuemin='0' "
+        f"aria-valuemax='100' aria-valuenow='{percent}'>"
+        f"<div class='mc-job-progress__fill' style='width:{percent}%'></div>"
+        "</div></div>"
+    )
 
 
 def _styles():
@@ -132,6 +150,25 @@ def _styles():
     .mc-report-stat:last-child{border-right:0}.mc-report-stat span{color:var(--mc-muted);font-size:.58rem;
       font-weight:800;letter-spacing:.08em;text-transform:uppercase}.mc-report-stat strong{margin-top:4px;
       color:var(--mc-navy);font:800 1.15rem "Manrope",Arial,sans-serif}
+    .mc-comparison-table-wrap{max-height:560px;overflow:auto;border:1px solid var(--mc-line);background:#fff8}
+    .mc-comparison-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.72rem;color:var(--mc-navy)}
+    .mc-comparison-table th{position:sticky;top:0;z-index:1;padding:9px 10px;text-align:left;
+      background:var(--mc-surface);border-bottom:1px solid var(--mc-line);font-weight:700}
+    .mc-comparison-table td{padding:8px 10px;border-bottom:1px solid var(--mc-line);vertical-align:middle}
+    .mc-comparison-table tbody tr:last-child td{border-bottom:0}.mc-comparison-table .num{text-align:right;
+      font-variant-numeric:tabular-nums}.mc-comparison-table .empty{text-align:center;color:var(--mc-muted)}
+    .mc-comparison-table-wrap[data-active="allocation"] tbody tr:not([data-filters~="allocation"]),
+    .mc-comparison-table-wrap[data-active="actual"] tbody tr:not([data-filters~="actual"]),
+    .mc-comparison-table-wrap[data-active="remaining"] tbody tr:not([data-filters~="remaining"]),
+    .mc-comparison-table-wrap[data-active="above"] tbody tr:not([data-filters~="above"]){display:none}
+    .mc-comparison-status{white-space:nowrap;font-weight:700}
+    .mc-job-progress{margin:.9rem 0 1rem}.mc-job-progress__label{display:flex;align-items:center;
+      justify-content:space-between;gap:16px;margin-bottom:7px;color:var(--mc-navy);
+      font:700 .78rem/1.25 "DM Sans",Arial,sans-serif}.mc-job-progress__label span{overflow:hidden;
+      text-overflow:ellipsis;white-space:nowrap}.mc-job-progress__label strong{flex:0 0 auto;
+      color:var(--mc-red);font:800 .84rem/1 "Manrope",Arial,sans-serif}
+    .mc-job-progress__track{height:10px;overflow:hidden;background:#d9d8d3;border:1px solid #cfcec8}
+    .mc-job-progress__fill{height:100%;background:var(--mc-red);transition:width .35s ease}
     .mc-report-note{padding:10px 12px;border-left:3px solid var(--mc-red);background:rgba(189,18,53,.05);
       color:var(--mc-text);font-size:.73rem;line-height:1.45}
     [class*="st-key-tps_report_level"] [role="radiogroup"]{display:grid!important;grid-template-columns:1fr 1fr;gap:0}
@@ -141,6 +178,49 @@ def _styles():
     @media(max-width:900px){.mc-report-intro{grid-template-columns:1fr 1fr}.mc-report-intro__title{grid-column:1/-1}}
     </style>
     """)
+
+
+@st.dialog("Replace active report generation?")
+def _replace_job_dialog(level, start, end, packaging_keys, entity_keys, current):
+    st.warning(
+        f"A {current['level'].lower()} report job is still {current['status']}. "
+        f"Starting the {level.lower()} job will cancel it."
+    )
+    keep_column, replace_column = st.columns(2)
+    with keep_column:
+        if st.button("Keep current job", width="stretch"):
+            st.rerun()
+    with replace_column:
+        if st.button("Cancel and start new", type="primary", width="stretch"):
+            replace_job(level, start, end, packaging_keys, entity_keys)
+            st.rerun()
+
+
+@st.fragment(run_every=1)
+def _report_job_status():
+    job = snapshot()
+    if job is None:
+        return
+    if job["status"] in {"queued", "running", "cancelling"}:
+        _job_progress(job)
+        return
+    if job["status"] == "cancelled":
+        st.warning("The previous TPS report job was cancelled.")
+        return
+    if job["status"] == "failed":
+        st.error(f"TPS report generation failed: {job['message']}")
+        return
+
+    _job_progress(job)
+    if job["failures"]:
+        st.warning("Some reports could not be generated:\n\n" + "\n\n".join(job["failures"]))
+    st.download_button(
+        f"Download {job['completed']:,} {job['level'].lower()} reports (ZIP)",
+        job["archive"],
+        file_name=f"Matalan_TPS_{job['level']}_Reports_{job['start']}_to_{job['end']}.zip",
+        mime="application/zip", icon=":material/folder_zip:", width="stretch",
+        key=f"tps_download_report_zip_{job['job_id']}",
+    )
 
 
 @page
@@ -209,105 +289,122 @@ def main():
     comparison_data = _load_comparison_cached(
         con, revision, start, end, tuple(sorted(packaging_filter or []))
     )
-    supplier_options = entity_options(comparison_data, "Supplier")
-    factory_options = entity_options(comparison_data, "Factory")
-    st.html(f"""
-    <section class="mc-report-intro">
-      <div class="mc-report-intro__title"><span>Detailed report generator</span>
-        <strong>Supplier &amp; factory allocation reports</strong></div>
-      <div class="mc-report-stat"><span>Suppliers</span><strong>{len(supplier_options):,}</strong></div>
-      <div class="mc-report-stat"><span>Factories</span><strong>{len(factory_options):,}</strong></div>
-      <div class="mc-report-stat"><span>Source rows</span><strong>{len(comparison_data['density']) + len(comparison_data['tracker']):,}</strong></div>
-    </section>
-    """)
+    # Detailed report generation is paused. Keep this block intact for later
+    # methodology review; the feature flag prevents any worker or UI execution.
+    if REPORT_GENERATION_ENABLED:
+        supplier_options = entity_options(comparison_data, "Supplier")
+        factory_options = entity_options(comparison_data, "Factory")
+        st.html(f"""
+        <section class="mc-report-intro">
+          <div class="mc-report-intro__title"><span>Detailed report generator</span>
+            <strong>Supplier &amp; factory allocation reports</strong></div>
+          <div class="mc-report-stat"><span>Suppliers</span><strong>{len(supplier_options):,}</strong></div>
+          <div class="mc-report-stat"><span>Factories</span><strong>{len(factory_options):,}</strong></div>
+          <div class="mc-report-stat"><span>Source rows</span><strong>{len(comparison_data['density']) + len(comparison_data['tracker']):,}</strong></div>
+        </section>
+        """)
 
-    with st.form("tps_detailed_report_form", border=True):
-        selector_column, action_column = st.columns(
-            [3, 1], gap="medium", vertical_alignment="bottom"
+        with st.form("tps_detailed_report_form", border=True):
+            selector_column, action_column = st.columns(
+                [3, 1], gap="medium", vertical_alignment="bottom"
+            )
+            with selector_column:
+                report_level = st.radio(
+                    "Build all reports by", ["Supplier", "Factory"], horizontal=True,
+                    key="tps_bulk_report_level",
+                )
+            with action_column:
+                generate = st.form_submit_button(
+                    "Build reports", type="primary", icon=":material/description:",
+                    width="stretch",
+                )
+
+        selected_entities = (
+            [item["key"] for item in supplier_options]
+            if report_level == "Supplier"
+            else [item["key"] for item in factory_options]
         )
-        with selector_column:
-            report_level = st.radio(
-                "Build all reports by", ["Supplier", "Factory"], horizontal=True,
-                key="tps_bulk_report_level",
-            )
-        with action_column:
-            generate = st.form_submit_button(
-                "Build reports", type="primary", icon=":material/description:",
-                width="stretch",
-            )
+        if generate:
+            if not selected_entities:
+                st.warning(f"No {report_level.lower()} records exist for these filters.")
+            else:
+                current = active_job()
+                if current is not None:
+                    _replace_job_dialog(
+                        report_level, start, end, packaging_filter, selected_entities, current,
+                    )
+                else:
+                    try:
+                        start_job(report_level, start, end, packaging_filter, selected_entities)
+                    except JobConflict:
+                        current = active_job()
+                        if current is not None:
+                            _replace_job_dialog(
+                                report_level, start, end, packaging_filter,
+                                selected_entities, current,
+                            )
 
-    selected_entities = (
-        [item["key"] for item in supplier_options]
-        if report_level == "Supplier"
-        else [item["key"] for item in factory_options]
-    )
-    build_key = _build_key(
-        start, end, packaging_filter,
-        selected_entities if report_level == "Supplier" else [],
-        selected_entities if report_level == "Factory" else [],
-    )
-    if generate:
-        selections = [(report_level, key) for key in selected_entities]
-        if not selections:
-            st.warning(f"No {report_level.lower()} records exist for these filters.")
-        else:
-            progress = st.progress(0, text="Preparing report data")
-            with st.spinner("Building PDF and Excel reports..."):
-                dataset = _load_dataset_cached(
-                    con, revision, start, end, tuple(sorted(packaging_filter or []))
-                )
-                files, failures = _report_files(
-                    con, dataset, selections, packaging_filter, progress,
-                )
-                archive = _zip_files(files, failures) if files else None
-            progress.empty()
-            st.session_state["tps_generated_reports"] = {
-                "key": build_key, "files": files, "failures": failures,
-                "archive": archive, "count": len(selections),
-            }
+        _report_job_status()
 
-    generated = st.session_state.get("tps_generated_reports")
-    if generated and generated["key"] == build_key:
-        if generated["failures"]:
-            st.warning("Some reports could not be generated:\n\n" + "\n\n".join(generated["failures"]))
-        if generated["files"]:
-            report_count = generated["count"]
-            noun = "report" if report_count == 1 else "reports"
-            st.subheader("Generated reports")
-            st.download_button(
-                f"Download {report_count:,} {noun} (ZIP)", generated["archive"],
-                file_name=f"Matalan_TPS_Reports_{start}_to_{end}.zip",
-                mime="application/zip", icon=":material/folder_zip:", width="stretch",
-                key="tps_download_report_zip",
-            )
-        elif generate:
-            st.error("No report files were generated.")
+    supplier_rows = comparison_rows(comparison_data, "Supplier")
+    factory_rows = comparison_rows(comparison_data, "Factory")
+    totals = {
+        "allocation": sum(row["Total order"] for row in supplier_rows),
+        "actual": sum(row["Actual collected"] for row in supplier_rows),
+        "remaining": sum(row["Remaining"] for row in supplier_rows),
+        "above": sum(row["Over collected"] for row in supplier_rows),
+    }
 
-    st.divider()
     st.subheader("TPS and Tracker comparison")
-    supplier_tab, factory_tab = st.tabs(["By supplier", "By factory"])
-    for tab, level in ((supplier_tab, "Supplier"), (factory_tab, "Factory")):
-        with tab:
-            rows = comparison_rows(comparison_data, level)
-            shown = [{
-                level: row["Name"],
-                "TPS allocated cartons": row["Total order"],
-                "Tracker collected cartons": row["Actual collected"],
-                "Monthly required cartons": row["Average monthly need"],
-                "Variance": row["Variance"],
-                "Status": row["Status"],
-            } for row in rows]
-            st.dataframe(
-                shown, hide_index=True, width="stretch",
-                height=min(560, 38 + 35 * max(len(shown), 1)),
-                column_config={
-                    level: st.column_config.TextColumn(pinned=True),
-                    "TPS allocated cartons": st.column_config.NumberColumn(format="localized"),
-                    "Tracker collected cartons": st.column_config.NumberColumn(format="localized"),
-                    "Monthly required cartons": st.column_config.NumberColumn(format="localized"),
-                    "Variance": st.column_config.NumberColumn(format="localized"),
-                },
-            )
+    dashboard_interactive_metric_grid([
+        {"id": "allocation", "label": "TPS allocation",
+         "value": f"{totals['allocation']:,.0f}", "note": "Density allocated cartons", "tone": "navy"},
+        {"id": "actual", "label": "Tracker actual",
+         "value": f"{totals['actual']:,.0f}", "note": "Tracker collected cartons", "tone": "navy-mid"},
+        {"id": "remaining", "label": "Remaining against allocation",
+         "value": f"{totals['remaining']:,.0f}",
+         "note": "Allocation not reflected in Tracker", "tone": "red-mid"},
+        {"id": "above", "label": "Above allocation",
+         "value": f"{totals['above']:,.0f}",
+         "note": "Tracker quantity beyond allocation", "tone": "red"},
+    ], "tps_comparison_metrics", default="allocation", columns=4,
+       client_filter_selector=".mc-comparison-table-wrap", notify_selection=False)
+
+    st.html("""
+    <style>
+      [class*="st-key-tps_comparison_controls"] { position:relative; margin-top:.35rem; }
+      [class*="st-key-tps_comparison_controls"] > [data-testid="stElementContainer"]:first-child {
+        position:absolute; right:0; top:0; z-index:5; width:7.5rem !important;
+      }
+      [class*="st-key-tps_comparison_controls"] [data-testid="stDownloadButton"] { width:100%; }
+      [class*="st-key-tps_comparison_controls"] [data-testid="stDownloadButton"] button {
+        min-height:2.25rem; height:2.25rem; padding:.35rem .75rem; font-size:.84rem;
+        white-space:nowrap;
+      }
+      [class*="st-key-tps_comparison_controls"] [data-testid="stTabs"] [role="tablist"] {
+        min-height:2.25rem; padding-right:9rem;
+      }
+      [class*="st-key-tps_comparison_controls"] [data-testid="stTabs"] [data-baseweb="tab-panel"] {
+        padding-top:.7rem;
+      }
+    </style>
+    """)
+    with st.container(key="tps_comparison_controls"):
+        comparison_book = _comparison_workbook(supplier_rows, factory_rows)
+        st.download_button(
+            "Download", comparison_book,
+            file_name=f"TPS_Tracker_Comparison_{start}_to_{end}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            icon=":material/download:", width="content",
+        )
+
+        supplier_tab, factory_tab = st.tabs(["By supplier", "By factory"])
+        for tab, level, rows in (
+            (supplier_tab, "Supplier", supplier_rows),
+            (factory_tab, "Factory", factory_rows),
+        ):
+            with tab:
+                st.html(_comparison_table(rows, level))
 
 
 main()

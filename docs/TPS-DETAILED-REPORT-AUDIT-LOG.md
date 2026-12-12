@@ -93,6 +93,23 @@ This log records implementation decisions and verification evidence for the TPS 
 - Primark contacts, signatures, ranking logic, compliance wording, logos, and colours were not copied.
 - Generated validation artifacts remain under ignored `.local/` and are not source-controlled.
 
+## 2026-12-12 — Background generation lifecycle
+
+- Moved PDF/Excel rendering and ZIP creation out of the Streamlit page run into one process-wide worker.
+- Added thread-safe progress snapshots so navigation and page reruns do not interrupt generation.
+- Enforced one active Supplier-or-Factory job globally, including a race-safe conflict guard.
+- Added a confirmation dialog that cancels the current job cooperatively before queuing a replacement.
+- Preserved the completed ZIP and failure manifest for download when the user returns to TPS Data.
+- Verified a real one-supplier job returned immediately, completed asynchronously and produced both `PDF/` and `Excel/` ZIP entries.
+
+## 2026-12-12 — Generator paused pending methodology review
+
+- Disabled the detailed per-entity generator with `REPORT_GENERATION_ENABLED = False`; no generator UI, worker, dialog or progress code executes.
+- Preserved the complete generator and background-worker implementation for possible later reuse; no report-generation code was deleted.
+- Added four interactive comparison cards: TPS allocation, Tracker actual, remaining against allocation and above allocation.
+- Card selection filters both normalized-name Supplier and Factory tables without claiming that an uncollected balance was outsourced.
+- Added one Excel download containing the same visible columns and active-card rows in `Supplier Comparison` and `Factory Comparison` sheets.
+
 ## 2026-12-12 — Bulk builder and intended comparison
 
 - Fixed the report progress callback (`DeltaGenerator.progress`) that caused the reported build exception.
