@@ -26,6 +26,12 @@ services:
       - density-import-staging:/app/ImportStaging
     mem_limit: 512m
     cpus: 0.75
+    healthcheck:
+      test: ["CMD", "python", "-c", "from pathlib import Path; raise SystemExit(0 if b'density_importer.py' in Path('/proc/1/cmdline').read_bytes() else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
 
 volumes:
   density-import-staging:
