@@ -232,6 +232,10 @@ def _schema():
   updated_at TEXT NOT NULL,
   heartbeat_at TEXT
 );""")
+    sql.append("ALTER TABLE density_import_jobs ADD COLUMN IF NOT EXISTS total_rows BIGINT NOT NULL DEFAULT 0;")
+    sql.append("ALTER TABLE density_import_jobs ADD COLUMN IF NOT EXISTS progress_pct INTEGER NOT NULL DEFAULT 0;")
+    sql.append("ALTER TABLE density_import_jobs ADD COLUMN IF NOT EXISTS progress_message TEXT;")
+    sql.append("ALTER TABLE density_import_jobs ADD COLUMN IF NOT EXISTS started_at TEXT;")
     sql.append(f"""CREATE TABLE IF NOT EXISTS density_import_stage (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   job_id BIGINT NOT NULL REFERENCES density_import_jobs(id) ON DELETE CASCADE,

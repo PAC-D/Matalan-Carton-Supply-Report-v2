@@ -9,10 +9,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Large Density imports
 
 - Replaced synchronous, whole-file Density parsing with disk-backed import jobs, streaming CSV and read-only XLSX/XLSM parsing, bounded 2,000-row database batches and a separately resource-limited worker container.
-- Added explicit duplicate review for the existing SupplierCode/Supplier PO/Child PO/Line Code identity. Every exact or conflicting occurrence is visible and editable; users must Keep or Delete each occurrence, and an atomic update is blocked until no identity has multiple kept rows.
-- Preserved original occurrences in Density history, including user-excluded duplicates, while only reviewed kept rows update the active Density table. Failed validation, worker interruption and failed final merge leave active data unchanged.
-- Added job progress/status, stale-worker recovery, file/row/archive/payload/disk safety limits, ZIP-bomb checks, a shared staging volume, and matching 250 MB Streamlit/Nginx upload limits.
-- Verified the streaming validator locally with a 121.2 MB, 400,000-row CSV: 399,960 identities and 80 conflicting duplicate occurrences reached review with 4.1 MB peak traced Python allocation.
+- Automatically combined repeated SupplierCode/Supplier PO/Child PO/Line Code order lines, summing PO quantity and carton quantity while retaining every original occurrence in Density history.
+- Used the last physical source occurrence for descriptive, date and workflow fields, while failed validation, worker interruption and failed final merge continue to leave active data unchanged.
+- Added background validation/update percentage, estimated remaining time, stale-worker recovery, file/row/archive/payload/disk safety limits, ZIP-bomb checks, a shared staging volume, and matching 250 MB Streamlit/Nginx upload limits.
+- Verified the streaming validator locally with a 121.2 MB, 400,000-row CSV using 4.1 MB peak traced Python allocation; repeated identities are now consolidated automatically before the atomic update.
 
 ### Embedded admin mode
 

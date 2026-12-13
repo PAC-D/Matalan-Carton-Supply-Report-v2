@@ -1,5 +1,6 @@
 """Self-check for the carton tracker. Run: python -m pytest check.py -v"""
 import gc
+import json
 import logging
 import os
 import re
@@ -1014,14 +1015,14 @@ def test_density_keeps_approved_and_not_approved_side_by_side():
     assert summary[0]["over_total"] == 0
 
 
-def test_density_job_requires_explicit_duplicate_decisions_and_merges_atomically(monkeypatch):
+def test_density_job_combines_repeated_order_lines_and_merges_atomically(monkeypatch):
     monkeypatch.setenv("DENSITY_STAGING_DIR", str(HERE / ".local" / "density-test-staging"))
     source_rows = [
         {"SupplierCode": 1, "Supplier": "Factory A", "Planned Ship Date": "01/11/2026",
          "Due Date": "01/12/2026", "Supplier PO": "P1", "Child PO": "C1", "Line Code": "L1",
-         "PO Qty": 1000, "Pieces Per Outer": 10, "Packaging Supplier": "Pack A Ltd.",
+         "PO Qty": 200, "Pieces Per Outer": 10, "Packaging Supplier": "Pack A Ltd.",
          "Workflow Status": "Approved", "Packaging Confirmation Status": "Approved",
-         "Quarter": "Quarter 4", "Number of cartons": 100},
+         "Quarter": "Quarter 4", "Number of cartons": 20},
         {"SupplierCode": 1, "Supplier": "Factory A", "Planned Ship Date": "01/11/2026",
          "Due Date": "01/12/2026", "Supplier PO": "P1", "Child PO": "C1", "Line Code": "L1",
          "PO Qty": 1000, "Pieces Per Outer": 10, "Packaging Supplier": "Pack A Ltd.",
@@ -1040,94 +1041,50 @@ def test_density_job_requires_explicit_duplicate_decisions_and_merges_atomically
     assert density_importer.process_one(con)
     job = density_importer.get_job(con, job_id)
     assert (job["state"], job["source_rows"], job["unique_rows"],
-            job["exact_duplicate_rows"]) == ("ready", 3, 2, 2)
-    status = density_importer.review_status(con, job_id)
-    assert (status["undecided"], status["selected"], status["ready"]) == (2, 1, False)
-
-    group = density_importer.duplicate_groups(con, job_id)[0]
-    duplicates = density_importer.duplicate_rows(con, job_id, group["row_key"])
-    assert len(duplicates) == 2
-    both_kept = []
-    for row in duplicates:
-        values = {"id": row["id"], "decision": "keep"}
-        values.update({column: row[column] for column in core.DENSITY_FIELDS})
-        both_kept.append(values)
-    density_importer.save_duplicate_rows(con, job_id, both_kept)
-    assert density_importer.review_status(con, job_id)["multiple_kept"] == 1
-    with pytest.raises(core.ImportFileError, match="Finish duplicate review"):
-        density_importer.request_merge(con, job_id)
-
-    decisions = []
-    for index, row in enumerate(duplicates):
-        values = {"id": row["id"], "decision": "keep" if index == 0 else "exclude"}
-        values.update({column: row[column] for column in core.DENSITY_FIELDS})
-        decisions.append(values)
-    density_importer.save_duplicate_rows(con, job_id, decisions)
-    assert density_importer.review_status(con, job_id) == {
-        "undecided": 0, "multiple_kept": 0, "selected": 2, "ready": True,
+            job["progress_pct"]) == ("ready", 3, 2, 100)
+    assert density_importer.preview(con, job_id) == {
+        "Orders to import": 2, "Approved cartons": 120,
+        "Not approved cartons": 20, "Suppliers": 1,
     }
 
     density_importer.request_merge(con, job_id)
     assert density_importer.process_one(con)
     job = density_importer.get_job(con, job_id)
     assert (job["state"], job["inserted_count"], job["updated_count"],
-            job["excluded_rows"]) == ("completed", 2, 0, 1)
+            job["excluded_rows"], job["progress_pct"]) == ("completed", 2, 0, 0, 100)
     assert con.execute("SELECT COUNT(*) FROM density").fetchone()[0] == 2
     assert con.execute("SELECT COUNT(*) FROM density_history").fetchone()[0] == 3
+    combined = con.execute(
+        "SELECT po_qty, number_cartons, payload FROM density WHERE supplier_po = 'P1'"
+    ).fetchone()
+    assert (combined["po_qty"], combined["number_cartons"]) == (1200, 120)
+    payload = json.loads(combined["payload"])
+    assert (payload["PO Qty"], payload["Number of cartons"]) == (1200, 120)
 
 
-def test_density_duplicate_edit_recalculates_identity(monkeypatch):
-    monkeypatch.setenv("DENSITY_STAGING_DIR", str(HERE / ".local" / "density-test-staging"))
-    base = {
-        "SupplierCode": 1, "Supplier": "Factory A", "Planned Ship Date": "01/11/2026",
-        "Due Date": "01/12/2026", "Supplier PO": "P1", "Child PO": "C1", "Line Code": "L1",
-        "PO Qty": 1000, "Pieces Per Outer": 10, "Packaging Supplier": "Pack A Ltd.",
-        "Workflow Status": "Approved", "Packaging Confirmation Status": "Approved",
-        "Quarter": "Quarter 4", "Number of cartons": 100,
-    }
-    changed = dict(base, **{"Number of cartons": 120})
-    upload = density_csv([base, changed])
-    upload.name = "conflicts.csv"
-    con = core.connect()
-    job_id = density_importer.queue_upload(con, upload)
-    density_importer.process_one(con)
-    assert density_importer.get_job(con, job_id)["conflicting_duplicate_rows"] == 2
-    group = density_importer.duplicate_groups(con, job_id)[0]
-    rows = density_importer.duplicate_rows(con, job_id, group["row_key"])
-    edited = []
-    for index, row in enumerate(rows):
-        values = {"id": row["id"], "decision": "keep"}
-        values.update({column: row[column] for column in core.DENSITY_FIELDS})
-        if index == 1:
-            values["line_code"] = "L2"
-        edited.append(values)
-    density_importer.save_duplicate_rows(con, job_id, edited)
-    assert density_importer.duplicate_group_count(con, job_id) == 0
-    assert density_importer.review_status(con, job_id) == {
-        "undecided": 0, "multiple_kept": 0, "selected": 2, "ready": True,
-    }
-
-
-def test_density_duplicate_review_page_renders_every_occurrence(monkeypatch):
+def test_density_background_progress_renders(monkeypatch):
     from streamlit.testing.v1 import AppTest
     monkeypatch.setenv("DENSITY_STAGING_DIR", str(HERE / ".local" / "density-test-staging"))
-    first = {
+    row = {
         "SupplierCode": 1, "Supplier": "Factory A", "Planned Ship Date": "01/11/2026",
         "Due Date": "01/12/2026", "Supplier PO": "P1", "Child PO": "C1", "Line Code": "L1",
         "PO Qty": 1000, "Pieces Per Outer": 10, "Packaging Supplier": "Pack A Ltd.",
         "Workflow Status": "Approved", "Packaging Confirmation Status": "Approved",
         "Quarter": "Quarter 4", "Number of cartons": 100,
     }
-    upload = density_csv([first, dict(first, **{"Number of cartons": 120})])
-    upload.name = "review.csv"
+    upload = density_csv([row])
+    upload.name = "progress.csv"
     con = core.connect()
     job_id = density_importer.queue_upload(con, upload)
-    density_importer.process_one(con)
-    assert density_importer.get_job(con, job_id)["state"] == "ready"
+    con.execute(
+        "UPDATE density_import_jobs SET state = 'validating', total_rows = 100, "
+        "processed_rows = 42, progress_pct = 42, progress_message = 'Validating source rows', "
+        "started_at = %s WHERE id = %s", (datetime.now().isoformat(timespec="seconds"), job_id)
+    )
     page = AppTest.from_file(str(HERE / "pages" / "5_Import.py"), default_timeout=30).run()
     assert not page.exception
-    assert any(button.label == "Save duplicate decisions and edits" for button in page.button)
-    assert any("2 duplicate rows still need a decision" in warning.value for warning in page.warning)
+    assert any("validating in the background" in info.value for info in page.info)
+    assert any("Estimated validation time remaining" in caption.value for caption in page.caption)
 
 
 def test_ebiz_upload_replaces_only_uploaded_vendors(tmp_path):

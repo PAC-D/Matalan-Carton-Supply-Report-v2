@@ -105,7 +105,7 @@ hides only this app's navigation sidebar; all report workflows remain in
 Streamlit. Opening the URL without that query parameter keeps the full
 standalone navigation.
 
-### Large Density imports and duplicates
+### Large Density imports and repeated order lines
 
 Density CSV/XLSX/XLSM uploads are selected one file at a time, copied to a
 non-executable staging directory in chunks and validated by one background worker. The worker streams source
@@ -114,14 +114,13 @@ the persistent pickle cache. Refreshing or leaving Data import does not cancel
 the job.
 
 The active identity remains `SupplierCode + Supplier PO + Child PO + Line
-Code`. If an upload repeats that identity, Data import shows every occurrence
-and its source row. Edit values where necessary and choose **Keep** or
-**Delete** for every occurrence. Delete excludes the occurrence from this
-import; it does not remove an already-active database row. Zero or one
-occurrence may be kept per identity. **Update Density data** stays disabled
-until all duplicate decisions are valid, then the reviewed result is merged in
-one transaction. Original occurrences, including excluded rows, remain in
-history.
+Code`. Repeated rows with that identity represent one order: validation keeps
+every source occurrence in history, then automatically combines the active
+order by summing `PO Qty` and `Number of cartons`. Descriptive, date and status
+values come from the last physical occurrence in the uploaded file. The page
+shows background validation/update percentage and an estimated remaining time
+while work is in progress. The combined result is merged in one transaction,
+so a failed job cannot expose partially updated Density data.
 
 ## Production (Lightsail + RDS)
 

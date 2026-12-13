@@ -91,8 +91,9 @@ def queue_upload(con, upload) -> int:
         with con.transaction():
             job_id = con.execute(
                 "INSERT INTO density_import_jobs "
-                "(source_file, staged_path, file_sha256, byte_size, state, created_at, updated_at) "
-                "VALUES (%s, %s, %s, %s, 'queued', %s, %s) RETURNING id",
+                "(source_file, staged_path, file_sha256, byte_size, state, created_at, updated_at, "
+                "progress_pct, progress_message) "
+                "VALUES (%s, %s, %s, %s, 'queued', %s, %s, 0, 'Waiting for validation') RETURNING id",
                 (name, str(temporary), digest.hexdigest(), size, now, now),
             ).fetchone()[0]
         final = stage_root / f"density-{job_id}{suffix}"
@@ -109,16 +110,27 @@ def queue_upload(con, upload) -> int:
         raise
 
 
-def _csv_encoding(path: Path) -> str:
+def _csv_encoding(path: Path) -> tuple[str, int]:
     decoder = codecs.getincrementaldecoder("utf-8-sig")()
-    try:
-        with path.open("rb") as source:
-            while chunk := source.read(1024 * 1024):
-                decoder.decode(chunk)
+    utf8 = True
+    line_count = 0
+    last_byte = b""
+    with path.open("rb") as source:
+        while chunk := source.read(1024 * 1024):
+            line_count += chunk.count(b"\n")
+            last_byte = chunk[-1:]
+            if utf8:
+                try:
+                    decoder.decode(chunk)
+                except UnicodeDecodeError:
+                    utf8 = False
+    if utf8:
+        try:
             decoder.decode(b"", final=True)
-        return "utf-8-sig"
-    except UnicodeDecodeError:
-        return "cp1252"
+        except UnicodeDecodeError:
+            utf8 = False
+    physical_lines = line_count + (1 if last_byte and last_byte != b"\n" else 0)
+    return ("utf-8-sig" if utf8 else "cp1252"), max(0, physical_lines - 1)
 
 
 def _check_workbook_archive(path: Path) -> None:
@@ -167,15 +179,16 @@ def _source_rows(path: Path):
             for values_row in values:
                 yield dict(zip(headers, values_row))
 
-        return headers, rows(), workbook.close
+        return headers, rows(), workbook.close, max(0, int(sheet.max_row or 1) - 1)
 
-    handle = path.open("r", encoding=_csv_encoding(path), newline="")
+    encoding, total_rows = _csv_encoding(path)
+    handle = path.open("r", encoding=encoding, newline="")
     reader = csv.DictReader(handle)
     if not reader.fieldnames:
         handle.close()
         raise core.ImportFileError("The Density CSV is empty.")
     headers = [str(value or "").strip() for value in reader.fieldnames]
-    return headers, iter(reader), handle.close
+    return headers, iter(reader), handle.close, total_rows
 
 
 def _json_value(value):
@@ -233,53 +246,41 @@ def _normalise_source(source: dict, row_number: int) -> dict:
     return row
 
 
-def _insert_batch(con, job_id: int, batch: list[tuple]) -> None:
+def _insert_batch(con, job_id: int, batch: list[tuple], processed: int, total: int) -> None:
     placeholders = ", ".join(["%s"] * len(STAGE_COLUMNS))
     con.cursor().executemany(
         f"INSERT INTO density_import_stage ({', '.join(STAGE_COLUMNS)}) VALUES ({placeholders})",
         batch,
     )
     con.execute(
-        "UPDATE density_import_jobs SET processed_rows = processed_rows + %s, "
-        "heartbeat_at = %s, updated_at = %s WHERE id = %s",
-        (len(batch), _now(), _now(), job_id),
+        "UPDATE density_import_jobs SET processed_rows = %s, progress_pct = %s, "
+        "progress_message = 'Validating source rows', heartbeat_at = %s, updated_at = %s "
+        "WHERE id = %s",
+        (processed, min(90, max(1, round(processed * 90 / max(total, 1)))),
+         _now(), _now(), job_id),
     )
 
 
 def _classify(con, job_id: int) -> dict:
     with con.transaction():
-        con.execute(
-            "WITH grouped AS ("
-            " SELECT row_key, COUNT(*) AS copies, COUNT(DISTINCT payload) AS versions"
-            " FROM density_import_stage WHERE job_id = %s GROUP BY row_key"
-            ") UPDATE density_import_stage s SET "
-            " duplicate_kind = CASE WHEN g.copies = 1 THEN NULL "
-            "   WHEN g.versions = 1 THEN 'exact' ELSE 'conflicting' END,"
-            " decision = CASE WHEN g.copies = 1 THEN COALESCE(s.decision, 'keep') "
-            "   ELSE s.decision END "
-            "FROM grouped g WHERE s.job_id = %s AND s.row_key = g.row_key",
-            (job_id, job_id),
-        )
         counts = con.execute(
-            "SELECT COUNT(*), COUNT(DISTINCT row_key), "
-            "COUNT(*) FILTER (WHERE duplicate_kind = 'exact'), "
-            "COUNT(*) FILTER (WHERE duplicate_kind = 'conflicting'), "
-            "COUNT(*) FILTER (WHERE decision = 'exclude') "
+            "SELECT COUNT(*), COUNT(DISTINCT row_key) "
             "FROM density_import_stage WHERE job_id = %s",
             (job_id,),
         ).fetchone()
         con.execute(
             "UPDATE density_import_jobs SET source_rows = %s, unique_rows = %s, "
-            "exact_duplicate_rows = %s, conflicting_duplicate_rows = %s, "
-            "excluded_rows = %s, updated_at = %s WHERE id = %s",
-            (*[int(value or 0) for value in counts], _now(), job_id),
+            "exact_duplicate_rows = 0, conflicting_duplicate_rows = 0, excluded_rows = 0, "
+            "progress_pct = 95, progress_message = 'Combining repeated order lines', "
+            "updated_at = %s WHERE id = %s",
+            (int(counts[0] or 0), int(counts[1] or 0), _now(), job_id),
         )
     return {
         "source_rows": int(counts[0] or 0),
         "unique_rows": int(counts[1] or 0),
-        "exact_duplicate_rows": int(counts[2] or 0),
-        "conflicting_duplicate_rows": int(counts[3] or 0),
-        "excluded_rows": int(counts[4] or 0),
+        "exact_duplicate_rows": 0,
+        "conflicting_duplicate_rows": 0,
+        "excluded_rows": 0,
     }
 
 
@@ -291,7 +292,12 @@ def validate_job(con, job_id: int) -> None:
     close = lambda: None
     try:
         con.execute("DELETE FROM density_import_stage WHERE job_id = %s", (job_id,))
-        headers, rows, close = _source_rows(path)
+        headers, rows, close, total_rows = _source_rows(path)
+        con.execute(
+            "UPDATE density_import_jobs SET total_rows = %s, progress_pct = 1, "
+            "progress_message = 'Reading source file', updated_at = %s WHERE id = %s",
+            (total_rows, _now(), job_id),
+        )
         if len(headers) > MAX_COLUMNS:
             raise core.ImportFileError("The Density file contains too many columns.")
         missing = sorted(core.DENSITY_REQUIRED - set(headers))
@@ -314,23 +320,24 @@ def validate_job(con, job_id: int) -> None:
                 parsed["supplier_key"], parsed["payload"], parsed["payload"], None, None,
             ]))
             if len(batch) >= BATCH_SIZE:
-                _insert_batch(con, job_id, batch)
+                _insert_batch(con, job_id, batch, row_number - 1, total_rows)
                 batch.clear()
         if batch:
-            _insert_batch(con, job_id, batch)
+            _insert_batch(con, job_id, batch, row_number - 1, total_rows)
         if not accepted:
             raise core.ImportFileError("The Density report has no data rows.")
         _classify(con, job_id)
         con.execute(
-            "UPDATE density_import_jobs SET state = 'ready', processed_rows = %s, "
+            "UPDATE density_import_jobs SET state = 'ready', processed_rows = total_rows, "
+            "progress_pct = 100, progress_message = 'Validation complete', "
             "heartbeat_at = %s, updated_at = %s, error = NULL WHERE id = %s",
-            (accepted, _now(), _now(), job_id),
+            (_now(), _now(), job_id),
         )
     except Exception as exc:
         con.execute("DELETE FROM density_import_stage WHERE job_id = %s", (job_id,))
         con.execute(
-            "UPDATE density_import_jobs SET state = 'failed', error = %s, "
-            "heartbeat_at = %s, updated_at = %s WHERE id = %s",
+            "UPDATE density_import_jobs SET state = 'failed', error = %s, progress_pct = 100, "
+            "progress_message = 'Validation failed', heartbeat_at = %s, updated_at = %s WHERE id = %s",
             (_safe_error(exc), _now(), _now(), job_id),
         )
     finally:
@@ -441,24 +448,27 @@ def review_status(con, job_id: int) -> dict:
 
 def preview(con, job_id: int) -> dict:
     row = con.execute(
+        "WITH prepared AS (SELECT row_key, workflow_status, supplier_key, "
+        "SUM(number_cartons) OVER (PARTITION BY row_key) AS total_cartons, "
+        "ROW_NUMBER() OVER (PARTITION BY row_key ORDER BY source_row_number DESC, id DESC) AS choice "
+        "FROM density_import_stage WHERE job_id = %s) "
         "SELECT COUNT(*), "
-        "COALESCE(SUM(number_cartons) FILTER (WHERE lower(workflow_status) = 'approved'), 0), "
-        "COALESCE(SUM(number_cartons) FILTER (WHERE lower(workflow_status) <> 'approved' "
+        "COALESCE(SUM(total_cartons) FILTER (WHERE lower(workflow_status) = 'approved'), 0), "
+        "COALESCE(SUM(total_cartons) FILTER (WHERE lower(workflow_status) <> 'approved' "
         " OR workflow_status IS NULL), 0), COUNT(DISTINCT supplier_key) "
-        "FROM density_import_stage WHERE job_id = %s AND decision = 'keep'",
+        "FROM prepared WHERE choice = 1",
         (int(job_id),),
     ).fetchone()
-    return {"Rows to import": int(row[0]), "Approved cartons": round(float(row[1])),
+    return {"Orders to import": int(row[0]), "Approved cartons": round(float(row[1])),
             "Not approved cartons": round(float(row[2])), "Suppliers": int(row[3])}
 
 
 def request_merge(con, job_id: int) -> None:
-    status = review_status(con, job_id)
-    if not status["ready"]:
-        raise core.ImportFileError("Finish duplicate review before updating Density data.")
     changed = con.execute(
-        "UPDATE density_import_jobs SET state = 'merge_queued', updated_at = %s "
-        "WHERE id = %s AND state = 'ready' RETURNING id", (_now(), int(job_id))
+        "UPDATE density_import_jobs SET state = 'merge_queued', progress_pct = 0, "
+        "progress_message = 'Waiting to update Density data', started_at = NULL, updated_at = %s "
+        "WHERE id = %s AND state = 'ready' AND unique_rows > 0 RETURNING id",
+        (_now(), int(job_id)),
     ).fetchone()
     if not changed:
         raise core.ImportFileError("This Density job is no longer ready to update.")
@@ -470,17 +480,19 @@ def merge_job(con, job_id: int) -> None:
         return
     path = Path(job["staged_path"])
     try:
-        status = review_status(con, job_id)
-        if not status["ready"]:
-            raise core.ImportFileError("Duplicate review is incomplete.")
         columns = list(core.DENSITY_FIELDS) + ["supplier_key", "payload", "source_file", "imported_at"]
-        selected = status["selected"]
+        selected = int(job["unique_rows"])
         now = _now()
+        con.execute(
+            "UPDATE density_import_jobs SET progress_pct = 20, "
+            "progress_message = 'Preparing combined order lines', heartbeat_at = %s, updated_at = %s "
+            "WHERE id = %s", (now, now, job_id),
+        )
         with con.transaction():
             con.execute("SELECT pg_advisory_xact_lock(hashtext('matalan-density-import-merge'))")
             existing = int(con.execute(
-                "SELECT COUNT(*) FROM density_import_stage s JOIN density d ON d.row_key = s.row_key "
-                "WHERE s.job_id = %s AND s.decision = 'keep'", (job_id,)
+                "SELECT COUNT(*) FROM (SELECT DISTINCT row_key FROM density_import_stage "
+                "WHERE job_id = %s) s JOIN density d ON d.row_key = s.row_key", (job_id,)
             ).fetchone()[0])
             import_id = con.execute(
                 "INSERT INTO density_imports "
@@ -493,27 +505,44 @@ def merge_job(con, job_id: int) -> None:
                 "SELECT %s, original_row_key, original_payload FROM density_import_stage "
                 "WHERE job_id = %s ORDER BY source_row_number, id", (import_id, job_id)
             )
-            select_columns = [*core.DENSITY_FIELDS, "supplier_key", "payload"]
+            field_expressions = [
+                "total_po_qty AS po_qty" if column == "po_qty" else
+                "total_number_cartons AS number_cartons" if column == "number_cartons" else column
+                for column in core.DENSITY_FIELDS
+            ]
+            combined_payload = (
+                "jsonb_set(jsonb_set(payload::jsonb, ARRAY['PO Qty'], "
+                "COALESCE(to_jsonb(total_po_qty), 'null'::jsonb), true), "
+                "ARRAY['Number of cartons'], COALESCE(to_jsonb(total_number_cartons), "
+                "'null'::jsonb), true)::text AS payload"
+            )
             con.execute(
+                "WITH prepared AS (SELECT s.*, "
+                "SUM(po_qty) OVER (PARTITION BY row_key) AS total_po_qty, "
+                "SUM(number_cartons) OVER (PARTITION BY row_key) AS total_number_cartons, "
+                "ROW_NUMBER() OVER (PARTITION BY row_key ORDER BY source_row_number DESC, id DESC) AS choice "
+                "FROM density_import_stage s WHERE job_id = %s), winners AS ("
+                "SELECT row_key, " + ", ".join(field_expressions) + ", supplier_key, " +
+                combined_payload + " FROM prepared WHERE choice = 1) "
                 "INSERT INTO density (row_key, " + ", ".join(columns) + ") "
-                "SELECT row_key, " + ", ".join(select_columns) + ", %s, %s "
-                "FROM density_import_stage WHERE job_id = %s AND decision = 'keep' "
+                "SELECT row_key, " + ", ".join([*core.DENSITY_FIELDS, "supplier_key", "payload"]) +
+                ", %s, %s FROM winners "
                 "ON CONFLICT (row_key) DO UPDATE SET " +
                 ", ".join(f"{column} = EXCLUDED.{column}" for column in columns),
-                (job["source_file"], now, job_id),
+                (job_id, job["source_file"], now),
             )
             core._bump_revision(con)
             con.execute(
                 "UPDATE density_import_jobs SET state = 'completed', import_id = %s, "
-                "inserted_count = %s, updated_count = %s, excluded_rows = "
-                "(SELECT COUNT(*) FROM density_import_stage WHERE job_id = %s AND decision = 'exclude'), "
+                "inserted_count = %s, updated_count = %s, excluded_rows = 0, "
+                "progress_pct = 100, progress_message = 'Density update complete', "
                 "heartbeat_at = %s, updated_at = %s, error = NULL WHERE id = %s",
-                (import_id, selected - existing, existing, job_id, now, now, job_id),
+                (import_id, selected - existing, existing, now, now, job_id),
             )
     except Exception as exc:
         con.execute(
-            "UPDATE density_import_jobs SET state = 'failed', error = %s, "
-            "heartbeat_at = %s, updated_at = %s WHERE id = %s",
+            "UPDATE density_import_jobs SET state = 'failed', error = %s, progress_pct = 100, "
+            "progress_message = 'Density update failed', heartbeat_at = %s, updated_at = %s WHERE id = %s",
             (_safe_error(exc), _now(), _now(), job_id),
         )
     else:
@@ -532,7 +561,8 @@ def recover_stale_jobs(con) -> int:
         rows = con.execute(
             "UPDATE density_import_jobs SET "
             "state = CASE WHEN state = 'validating' THEN 'queued' ELSE 'merge_queued' END, "
-            "error = NULL, updated_at = %s "
+            "error = NULL, progress_pct = 0, progress_message = 'Recovered after worker restart', "
+            "started_at = NULL, updated_at = %s "
             "WHERE state IN ('validating', 'merging') "
             "AND heartbeat_at::timestamp < NOW() - (%s * INTERVAL '1 second') RETURNING id, state",
             (_now(), seconds),
@@ -584,9 +614,12 @@ def claim_next(con):
         if not job:
             return None
         next_state = "validating" if job["state"] == "queued" else "merging"
+        progress = 1 if next_state == "validating" else 5
+        message = "Opening source file" if next_state == "validating" else "Starting Density update"
         con.execute(
-            "UPDATE density_import_jobs SET state = %s, heartbeat_at = %s, updated_at = %s "
-            "WHERE id = %s", (next_state, _now(), _now(), job["id"])
+            "UPDATE density_import_jobs SET state = %s, progress_pct = %s, progress_message = %s, "
+            "started_at = %s, heartbeat_at = %s, updated_at = %s WHERE id = %s",
+            (next_state, progress, message, _now(), _now(), _now(), job["id"])
         )
         return int(job["id"]), next_state
 
