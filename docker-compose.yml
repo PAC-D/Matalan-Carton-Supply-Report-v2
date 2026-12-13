@@ -1,8 +1,8 @@
 services:
-  matalan-carton-report:
+  carton-supply-report:
     build: .
-    image: matalan-carton-report
-    container_name: matalan-carton-report
+    image: carton-supply-report
+    container_name: carton-supply-report
     restart: unless-stopped
     ports:
       - "127.0.0.1:8502:8501"  # host 8501 belongs to the Primark allocation app
@@ -14,7 +14,7 @@ services:
     mem_limit: 1g
   matalan-density-importer:
     build: .
-    image: matalan-carton-report
+    image: carton-supply-report
     container_name: matalan-density-importer
     restart: unless-stopped
     command: ["python", "density_importer.py", "worker"]
