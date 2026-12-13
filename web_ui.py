@@ -910,20 +910,49 @@ label,[data-testid="stWidgetLabel"] p { color:#344355 !important; font-weight:70
 """
 
 
-def apply_theme() -> None:
+EMBEDDED_THEME = """
+:root {
+  --mc-page-top: 2.25rem;
+  --mc-page-inline: clamp(26px, 3.5vw, 58px);
+}
+[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"],
+[data-testid="stHeader"] { display: none !important; }
+[data-testid="stAppViewContainer"] > .main { margin-left: 0 !important; }
+[data-testid="stMainBlockContainer"] { max-width: none !important; }
+.mc-topbrand-spacer { display: none !important; }
+.mc-title, .mc-dashboard-title, .mc-reports-title {
+  font-size: clamp(37.6px, calc(4vw + 9.5px), 60.8px) !important;
+}
+@media (max-width: 900px) {
+  :root { --mc-page-top: 2rem; --mc-page-inline: 1.5rem; }
+  .mc-title, .mc-dashboard-title, .mc-reports-title {
+    font-size: clamp(37.6px, 4vw, 60.8px) !important;
+  }
+}
+@media (max-width: 640px) {
+  :root { --mc-page-top: 1.5rem; --mc-page-inline: 1.25rem; }
+  .mc-title, .mc-dashboard-title, .mc-reports-title { font-size: 40.8px !important; }
+}
+"""
+
+
+def apply_theme(embedded: bool = False) -> None:
     css = THEME.replace("__MATALAN_LOGO__", _data_uri(MATALAN_LOGO))
+    if embedded:
+        css += EMBEDDED_THEME
     st.html(f"<style>{css}</style>")
 
 
-def app_chrome() -> None:
+def app_chrome(embedded: bool = False) -> None:
     """Render stable app chrome before the selected page does any work."""
-    apply_theme()
-    st.html("<div class='mc-topbrand-spacer' aria-hidden='true'></div>")
-    st.sidebar.html(
-        "<div class='mc-sidebar-footer'>"
-        "<a class='mc-sidebar-logout' href='/' target='_self' aria-label='Logout'>"
-        "<span class='mc-sidebar-logout-label'>Logout</span></a></div>"
-    )
+    apply_theme(embedded=embedded)
+    if not embedded:
+        st.html("<div class='mc-topbrand-spacer' aria-hidden='true'></div>")
+        st.sidebar.html(
+            "<div class='mc-sidebar-footer'>"
+            "<a class='mc-sidebar-logout' href='/' target='_self' aria-label='Logout'>"
+            "<span class='mc-sidebar-logout-label'>Logout</span></a></div>"
+        )
 
 
 def header(title: str, description: str | None = None,

@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Embedded admin mode
+
+- Added an explicit `?embedded=1` presentation mode for the unified Matalan admin portal. It hides only the duplicate Streamlit navigation sidebar while leaving every report page, calculation, upload, edit and download workflow unchanged; standalone navigation remains the default.
+
 ### UI alignment
 
 - Began the project-wide MatalanAllProject visual alignment. The centralized UI layer now supplies Manrope/DM Sans typography, a warm off-white canvas, deep-navy technical navigation, crimson actions and focus states, square controls and panels, ruled KPI strips, unified table/upload/alert surfaces, responsive behavior and reduced-motion support across every page.

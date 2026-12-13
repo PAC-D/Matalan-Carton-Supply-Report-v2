@@ -98,6 +98,11 @@ python -m streamlit run app.py --server.address localhost --server.port 8501
 
 Open <http://localhost:8501>.
 
+The Matalan admin portal embeds report pages with `?embedded=1`. Embedded mode
+hides only this app's navigation sidebar; all report workflows remain in
+Streamlit. Opening the URL without that query parameter keeps the full
+standalone navigation.
+
 ## Production (Lightsail + RDS)
 
 Production runs at <https://matalan.pac-d.com/carton-supply-report/> on the
@@ -111,9 +116,8 @@ On the server, the app lives in `/opt/matalan-carton`:
   `curl -fsSo certs/global-bundle.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem`
 - The container is published on `127.0.0.1:8502` only (8501 is the Primark
   allocation app). Host nginx serves it over
-  HTTPS with basic auth, using the locations in
-  `deploy/nginx-matalan-carton-report.conf` and the password file
-  `/etc/nginx/.htpasswd-carton-supply-report`.
+  HTTPS with the shared Matalan admin authentication policy, using the
+  locations in `deploy/nginx-matalan-carton-report.conf`.
 
 Deploy an update:
 

@@ -10,7 +10,8 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 st.logo(PACD_LOGO, size="medium", icon_image=FAVICON)
-app_chrome()
+embedded = str(st.query_params.get("embedded", "")).lower() in {"1", "true", "yes"}
+app_chrome(embedded=embedded)
 
 pages = {
     "Overview": [
