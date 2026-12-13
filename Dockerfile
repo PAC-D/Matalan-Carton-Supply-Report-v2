@@ -4,7 +4,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     TZ=Asia/Dhaka \
-    REPORTS_DIR=/app/Reports
+    REPORTS_DIR=/app/Reports \
+    DENSITY_STAGING_DIR=/app/ImportStaging
 
 WORKDIR /app
 COPY requirements.txt .
@@ -15,8 +16,8 @@ RUN sed -i 's|<title>Streamlit</title>|<title>Matalan Carton Supply Report</titl
     "$(python -c 'import streamlit, os; print(os.path.dirname(streamlit.__file__))')/static/index.html"
 
 RUN useradd --uid 1000 --create-home app \
-    && mkdir -p /app/Reports \
-    && chown -R app:app /app/Reports
+    && mkdir -p /app/Reports /app/ImportStaging \
+    && chown -R app:app /app/Reports /app/ImportStaging
 COPY --chown=app:app . .
 USER app
 

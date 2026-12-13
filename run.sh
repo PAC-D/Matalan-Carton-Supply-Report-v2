@@ -38,4 +38,7 @@ printf '%s\n' '[setup] Installing project requirements...'
 }
 
 printf '\nMatalan Carton Supply Report\nhttp://localhost:8501\nDatabase: local PostgreSQL (start it with: docker start carton-pg)\nPress Ctrl+C to stop.\n\n'
-exec "$VENV_PY" -m streamlit run app.py --server.address=localhost --server.port=8501
+"$VENV_PY" density_importer.py worker &
+DENSITY_WORKER_PID=$!
+trap 'kill "$DENSITY_WORKER_PID" 2>/dev/null || true' EXIT INT TERM
+"$VENV_PY" -m streamlit run app.py --server.address=localhost --server.port=8501

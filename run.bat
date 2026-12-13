@@ -32,7 +32,9 @@ echo http://localhost:8501
 echo Database: local PostgreSQL (start it with: docker start carton-pg)
 echo Press Ctrl+C to stop.
 echo.
+for /f "usebackq delims=" %%p in (`powershell -NoProfile -Command "$p = Start-Process -FilePath '%VENV_PY%' -ArgumentList 'density_importer.py','worker' -WorkingDirectory '%CD%' -WindowStyle Hidden -PassThru; $p.Id"`) do set "DENSITY_WORKER_PID=%%p"
 "%VENV_PY%" -m streamlit run app.py --server.address=localhost --server.port=8501
+if defined DENSITY_WORKER_PID powershell -NoProfile -Command "Stop-Process -Id %DENSITY_WORKER_PID% -ErrorAction SilentlyContinue"
 goto :end
 
 :failed

@@ -208,6 +208,45 @@ def _schema():
   row_key TEXT NOT NULL,
   payload TEXT NOT NULL
 );""")
+    sql.append("""CREATE TABLE IF NOT EXISTS density_import_jobs (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  source_file TEXT NOT NULL,
+  staged_path TEXT NOT NULL,
+  file_sha256 TEXT NOT NULL,
+  byte_size BIGINT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN (
+    'queued', 'validating', 'ready', 'merge_queued', 'merging',
+    'completed', 'failed', 'cancelled'
+  )),
+  error TEXT,
+  source_rows BIGINT NOT NULL DEFAULT 0,
+  processed_rows BIGINT NOT NULL DEFAULT 0,
+  unique_rows BIGINT NOT NULL DEFAULT 0,
+  exact_duplicate_rows BIGINT NOT NULL DEFAULT 0,
+  conflicting_duplicate_rows BIGINT NOT NULL DEFAULT 0,
+  excluded_rows BIGINT NOT NULL DEFAULT 0,
+  inserted_count BIGINT NOT NULL DEFAULT 0,
+  updated_count BIGINT NOT NULL DEFAULT 0,
+  import_id BIGINT REFERENCES density_imports(id),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  heartbeat_at TEXT
+);""")
+    sql.append(f"""CREATE TABLE IF NOT EXISTS density_import_stage (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  job_id BIGINT NOT NULL REFERENCES density_import_jobs(id) ON DELETE CASCADE,
+  source_row_number BIGINT NOT NULL,
+  original_row_key TEXT NOT NULL,
+  row_key TEXT NOT NULL,
+  {density_cols},
+  supplier_key TEXT,
+  original_payload TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  duplicate_kind TEXT CHECK (duplicate_kind IN ('exact', 'conflicting')),
+  decision TEXT CHECK (decision IN ('keep', 'exclude'))
+);""")
+    sql.append("CREATE INDEX IF NOT EXISTS density_import_jobs_state_idx ON density_import_jobs (state, id);")
+    sql.append("CREATE INDEX IF NOT EXISTS density_import_stage_job_key_idx ON density_import_stage (job_id, row_key, source_row_number);")
     sql.append("""CREATE TABLE IF NOT EXISTS persistent_cache (
   cache_key TEXT PRIMARY KEY,
   namespace TEXT NOT NULL,
@@ -266,6 +305,8 @@ def connect(url=None):
                 con.cursor().executemany("INSERT INTO rates VALUES (%s, %s, %s, %s)", SEED_RATES)
             if not con.execute("SELECT 1 FROM carton_prices LIMIT 1").fetchone():
                 con.cursor().executemany("INSERT INTO carton_prices VALUES (%s, %s, %s, %s, %s)", SEED_PRICES)
+            # Density now uses disk-backed streaming jobs; old whole-file pickles are obsolete.
+            con.execute("DELETE FROM persistent_cache WHERE namespace = 'upload-density-v1'")
         fill_saved(con)  # rows saved before the calculation existed get their blank cells filled
         _ready.add(url)
     return con

@@ -75,14 +75,15 @@ After a reboot, `docker start carton-pg` brings it back with its data.
 
 Double-click `run.bat`. On the first run it creates `.venv`, installs the
 requirements and opens the website at <http://localhost:8501>. Unless
-`DATABASE_URL` is already set, it uses the local `carton-pg` database.
+`DATABASE_URL` is already set, it uses the local `carton-pg` database. The
+Density worker starts in the background and stops when the website stops.
 
 ### Linux one-click
 
 Start PostgreSQL using the Docker command above, then run `./run.sh`. On the
 first run it creates `.venv`, installs the requirements and starts the website
 at <http://localhost:8501>. Unless `DATABASE_URL` is already set, it uses the
-local `carton-pg` database.
+local `carton-pg` database. The Density worker is managed by the same script.
 
 ### Manual setup
 
@@ -93,6 +94,7 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 python -m playwright install chromium
 $env:DATABASE_URL = "postgresql://postgres:postgres@localhost:5432/postgres"
+Start-Process python -ArgumentList "density_importer.py", "worker" -WindowStyle Hidden
 python -m streamlit run app.py --server.address localhost --server.port 8501
 ```
 
@@ -102,6 +104,24 @@ The Matalan admin portal embeds report pages with `?embedded=1`. Embedded mode
 hides only this app's navigation sidebar; all report workflows remain in
 Streamlit. Opening the URL without that query parameter keeps the full
 standalone navigation.
+
+### Large Density imports and duplicates
+
+Density CSV/XLSX/XLSM uploads are selected one file at a time, copied to a
+non-executable staging directory in chunks and validated by one background worker. The worker streams source
+rows, writes bounded PostgreSQL batches and never stores parsed Density jobs in
+the persistent pickle cache. Refreshing or leaving Data import does not cancel
+the job.
+
+The active identity remains `SupplierCode + Supplier PO + Child PO + Line
+Code`. If an upload repeats that identity, Data import shows every occurrence
+and its source row. Edit values where necessary and choose **Keep** or
+**Delete** for every occurrence. Delete excludes the occurrence from this
+import; it does not remove an already-active database row. Zero or one
+occurrence may be kept per identity. **Update Density data** stays disabled
+until all duplicate decisions are valid, then the reviewed result is merged in
+one transaction. Original occurrences, including excluded rows, remain in
+history.
 
 ## Production (Lightsail + RDS)
 
@@ -199,6 +219,11 @@ a downloadable ZIP or save files under `Reports/<Month>/`.
 |---|---|---|
 | `DATABASE_URL` | PostgreSQL connection URL | none; required (`run.bat` sets a local default) |
 | `REPORTS_DIR` | Server-side saved-report directory | `Reports/` beside the app |
+| `DENSITY_STAGING_DIR` | Shared web/worker staging directory | `.local/density-imports` locally; `/app/ImportStaging` in Docker |
+| `DENSITY_MAX_UPLOAD_MB` | Per-file Density upload limit | `250` |
+| `DENSITY_MAX_UNCOMPRESSED_MB` | Maximum expanded XLSX/XLSM archive size | `1500` |
+| `DENSITY_MAX_ROWS` | Maximum physical rows in one Density file | `1000000` |
+| `DENSITY_IMPORT_BATCH_SIZE` | Maximum staged rows held for one database batch | `2000` |
 
 Production data is backed up by RDS automated backups (7-day retention on
 `database-1`). `.env`, `certs/` and `Reports/` are excluded from Git.

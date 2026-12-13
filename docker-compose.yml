@@ -10,4 +10,22 @@ services:
     volumes:
       - ./Reports:/app/Reports
       - ./certs:/app/certs:ro
+      - density-import-staging:/app/ImportStaging
     mem_limit: 1g
+  matalan-density-importer:
+    build: .
+    image: matalan-carton-report
+    container_name: matalan-density-importer
+    restart: unless-stopped
+    command: ["python", "density_importer.py", "worker"]
+    env_file: .env
+    environment:
+      DENSITY_STAGING_DIR: /app/ImportStaging
+    volumes:
+      - ./certs:/app/certs:ro
+      - density-import-staging:/app/ImportStaging
+    mem_limit: 512m
+    cpus: 0.75
+
+volumes:
+  density-import-staging:

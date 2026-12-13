@@ -4,6 +4,7 @@ import pandas as pd
 import streamlit as st
 
 import core
+import density_importer
 from web_ui import clear_built_reports, operation_status, page, report_page_header
 
 DATE_EDITS = {
@@ -211,29 +212,196 @@ def ebiz_import(con, uploads):
 
 
 def density_import(con, uploads):
-    if not uploads:
-        return
     with st.container(key="manage_panel_density_import"):
-        st.subheader("Density validation")
-        st.caption("Rows update incrementally by PO/line identity; every upload is retained in history.")
-        files = _read_uploads(con, uploads, "density")
-        if not files:
+        st.subheader("Density import jobs")
+        st.caption(
+            "Large files validate in a protected background worker. Duplicate rows must be reviewed "
+            "before active Density data changes."
+        )
+        if uploads:
+            uploads = uploads if isinstance(uploads, list) else [uploads]
+            queued = []
+            failures = []
+            for upload in uploads:
+                try:
+                    queued.append((upload.name, density_importer.queue_upload(con, upload)))
+                except Exception as exc:
+                    failures.append(f"{upload.name}: {exc}")
+            if queued:
+                st.session_state["density_upload_version"] = (
+                    st.session_state.get("density_upload_version", 0) + 1
+                )
+                st.session_state["density_selected_job"] = queued[-1][1]
+                st.session_state["import_flash"] = (
+                    f"Queued {len(queued)} Density file{'s' if len(queued) != 1 else ''} for validation."
+                    + (f" {len(failures)} file(s) could not be queued." if failures else "")
+                )
+                st.rerun()
+            for failure in failures:
+                st.error(f"Density upload could not be queued. Existing data is unchanged. {failure}")
+
+        jobs = density_importer.list_jobs(con)
+        if not jobs:
+            st.info("No Density import jobs yet. Select a CSV, XLSX or XLSM file above.")
             return
-        st.dataframe(pd.DataFrame(core.density_preview(files)), hide_index=True, width="stretch")
-        if st.button("Update Density data", type="primary", icon=":material/sync:",
-                     key="manage_primary_density_import"):
+
+        labels = {
+            int(job["id"]): f"#{job['id']} · {job['source_file']} · {job['state'].replace('_', ' ')}"
+            for job in jobs
+        }
+        ids = list(labels)
+        preferred = st.session_state.get("density_selected_job")
+        selected_index = ids.index(preferred) if preferred in ids else 0
+        job_id = st.selectbox(
+            "Import job", ids, index=selected_index, format_func=labels.get,
+            key="density_job_picker",
+        )
+        st.session_state["density_selected_job"] = job_id
+        job = density_importer.get_job(con, job_id)
+        st.dataframe(pd.DataFrame([{
+            "File": job["source_file"],
+            "Status": job["state"].replace("_", " ").title(),
+            "Size (MB)": round(job["byte_size"] / 1024 / 1024, 1),
+            "Processed": int(job["processed_rows"]),
+            "Source rows": int(job["source_rows"]),
+            "Unique identities": int(job["unique_rows"]),
+            "Exact duplicate rows": int(job["exact_duplicate_rows"]),
+            "Conflicting duplicate rows": int(job["conflicting_duplicate_rows"]),
+            "Excluded": int(job["excluded_rows"]),
+        }]), hide_index=True, width="stretch")
+
+        if job["state"] in {"queued", "validating", "merge_queued", "merging"}:
+            action = "validating" if job["state"] in {"queued", "validating"} else "updating"
+            st.info(f"Density data is {action} in the background. You can leave this page safely.")
+            if st.button("Refresh job status", icon=":material/refresh:", key="density_refresh"):
+                st.rerun()
+            return
+        if job["state"] == "failed":
+            st.error(
+                f"Density import failed. Existing Density data is unchanged. "
+                f"{job['error'] or 'Unknown error.'}"
+            )
+            return
+        if job["state"] == "cancelled":
+            st.warning("This Density import was cancelled. Existing Density data is unchanged.")
+            return
+        if job["state"] == "completed":
+            st.success(
+                f"Density update finished: {int(job['inserted_count']):,} new and "
+                f"{int(job['updated_count']):,} existing rows processed; "
+                f"{int(job['excluded_rows']):,} source rows excluded."
+            )
+            return
+
+        st.dataframe(
+            pd.DataFrame([density_importer.preview(con, job_id)]),
+            hide_index=True, width="stretch",
+        )
+        group_count = density_importer.duplicate_group_count(con, job_id)
+        if group_count:
+            st.subheader("Duplicate review")
+            st.caption(
+                "Every duplicate occurrence is shown. Edit values if needed, then choose Keep or "
+                "Delete for every row. Delete excludes that source occurrence from this import; it "
+                "does not remove previously active data. Zero or one row may be kept for each identity."
+            )
+            page_size = 50
+            page_count = max(1, (group_count + page_size - 1) // page_size)
+            review_page = st.number_input(
+                "Duplicate group page", min_value=1, max_value=page_count, value=1, step=1,
+                key=f"density_duplicate_page_{job_id}",
+            )
+            groups = density_importer.duplicate_groups(
+                con, job_id, page_size, (int(review_page) - 1) * page_size
+            )
+            st.dataframe(pd.DataFrame([{
+                "SupplierCode": row["supplier_code"],
+                "Supplier PO": row["supplier_po"],
+                "Child PO": row["child_po"],
+                "Line Code": row["line_code"],
+                "Occurrences": int(row["occurrences"]),
+                "Type": row["duplicate_kind"],
+                "Undecided": int(row["undecided"]),
+                "Kept": int(row["kept"]),
+            } for row in groups]), hide_index=True, width="stretch")
+            group_labels = {
+                row["row_key"]: (
+                    f"Source row {row['first_row']} · {row['occurrences']} occurrences · "
+                    f"{row['duplicate_kind']} · {row['undecided']} undecided · {row['kept']} kept"
+                ) for row in groups
+            }
+            selected_key = st.selectbox(
+                f"Duplicate identity ({group_count:,} total groups)",
+                list(group_labels), format_func=group_labels.get,
+                key=f"density_duplicate_group_{job_id}_{review_page}",
+            )
+            rows = density_importer.duplicate_rows(con, job_id, selected_key)
+            display = []
+            for row in rows:
+                item = {
+                    "Stage row": int(row["id"]),
+                    "Source row": int(row["source_row_number"]),
+                    "Decision": (
+                        "Keep" if row["decision"] == "keep" else
+                        "Delete" if row["decision"] == "exclude" else ""
+                    ),
+                    "Duplicate type": row["duplicate_kind"],
+                }
+                item.update({header: row[column] for column, header in core.DENSITY_FIELDS.items()})
+                display.append(item)
+            edited = st.data_editor(
+                pd.DataFrame(display), hide_index=True, width="stretch",
+                disabled=["Stage row", "Source row", "Duplicate type"],
+                column_config={
+                    "Decision": st.column_config.SelectboxColumn(
+                        "Decision", options=["", "Keep", "Delete"], required=True,
+                    )
+                },
+                key=f"density_duplicate_editor_{job_id}_{selected_key}",
+            )
+            if st.button(
+                "Save duplicate decisions and edits", type="primary",
+                icon=":material/save:", key=f"density_save_duplicates_{job_id}_{selected_key}",
+            ):
+                try:
+                    changes = []
+                    for record in edited.to_dict("records"):
+                        choice = record["Decision"]
+                        values = {
+                            "id": record["Stage row"],
+                            "decision": "keep" if choice == "Keep" else
+                                        "exclude" if choice == "Delete" else "",
+                        }
+                        for column, header in core.DENSITY_FIELDS.items():
+                            value = record.get(header)
+                            values[column] = None if pd.isna(value) else value
+                        changes.append(values)
+                    density_importer.save_duplicate_rows(con, job_id, changes)
+                except Exception as exc:
+                    st.error(f"Duplicate changes were not saved. {exc}")
+                else:
+                    st.success("Duplicate decisions and edits saved.")
+                    st.rerun()
+
+        status = density_importer.review_status(con, job_id)
+        if status["undecided"]:
+            st.warning(f"{status['undecided']:,} duplicate rows still need a decision.")
+        if status["multiple_kept"]:
+            st.error(
+                f"{status['multiple_kept']:,} identities have more than one kept row. "
+                "Keep no more than one row in each group."
+            )
+        if st.button(
+            "Update Density data", type="primary", icon=":material/sync:",
+            key=f"manage_primary_density_import_{job_id}", disabled=not status["ready"],
+        ):
             try:
-                with operation_status("Updating Density data…", "Density update complete"):
-                    counts = core.save_density(con, files)
-                    clear_built_reports()
+                density_importer.request_merge(con, job_id)
             except Exception as exc:
                 st.error(f"Density import failed. Existing Density data is unchanged. {exc}")
             else:
-                inserted = sum(c["inserted"] for c in counts.values())
-                updated = sum(c["updated"] for c in counts.values())
-                st.session_state["import_flash"] = (
-                    f"Density update finished: {inserted:,} new and {updated:,} existing rows processed."
-                )
+                clear_built_reports()
+                st.session_state["import_flash"] = "Density update queued safely in the background."
                 st.rerun()
 
 
@@ -292,7 +460,9 @@ def upload_sources(con):
                 st.caption("No Density data loaded · CSV, XLSX or XLSM")
             density_uploads = st.file_uploader(
                 "Density reports", type=["csv", "xlsx", "xlsm"],
-                accept_multiple_files=True, key="density_upload", label_visibility="collapsed",
+                accept_multiple_files=False,
+                key=f"density_upload_{st.session_state.get('density_upload_version', 0)}",
+                label_visibility="collapsed",
             )
     return tracker_uploads, ebiz_uploads, density_uploads
 
