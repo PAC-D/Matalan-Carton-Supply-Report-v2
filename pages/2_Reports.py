@@ -32,7 +32,14 @@ def _compliance_options_cached(_con, revision, month=None):
 def compliance_report_controls():
     con = core.connect()
     revision = _compliance_revision_cached(con)
-    months = _compliance_options_cached(con, revision)
+    current_month = date.today().strftime("%Y-%m")
+    months = sorted(
+        set(_compliance_options_cached(con, revision)) | {current_month}, reverse=True,
+    )
+    if st.session_state.get("compliance_month_default_version") != 2:
+        st.session_state["compliance_report_month"] = current_month
+        st.session_state.pop("compliance_report_supplier", None)
+        st.session_state["compliance_month_default_version"] = 2
     st.html("<div class='mc-reports-section-label'>Supplier compliance</div>")
     with st.container(border=True, key="compliance_report_generator"):
         with st.container(
@@ -49,6 +56,7 @@ def compliance_report_controls():
         with month_column:
             month = st.selectbox(
                 "Planned ship month", months,
+                index=months.index(current_month),
                 format_func=lambda value: date.fromisoformat(f"{value}-01").strftime("%B %Y"),
                 key="compliance_report_month",
             )

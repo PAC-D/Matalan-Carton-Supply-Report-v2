@@ -5,12 +5,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     TZ=Asia/Dhaka \
     REPORTS_DIR=/app/Reports \
-    DENSITY_STAGING_DIR=/app/ImportStaging
+    DENSITY_STAGING_DIR=/app/ImportStaging \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
-RUN playwright install --with-deps chromium
+RUN mkdir -p "$PLAYWRIGHT_BROWSERS_PATH" \
+    && playwright install --with-deps chromium \
+    && chmod -R a+rX "$PLAYWRIGHT_BROWSERS_PATH"
 # Streamlit's page says "Streamlit" in the tab until the app loads; fails the build if the file moves.
 RUN sed -i 's|<title>Streamlit</title>|<title>Matalan Carton Supply Report</title>|' \
     "$(python -c 'import streamlit, os; print(os.path.dirname(streamlit.__file__))')/static/index.html"
