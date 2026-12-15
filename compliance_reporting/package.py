@@ -8,7 +8,7 @@ from .excel import render_workbook
 from .pdf import render_pdf
 
 
-REPORT_VERSION = "compliance-report-v1"
+REPORT_VERSION = "compliance-report-v2"
 
 
 def safe_filename(value):

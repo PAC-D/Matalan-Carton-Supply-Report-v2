@@ -96,7 +96,8 @@ def render_workbook(context):
         )
         sheet.add_table(table)
     sheet.freeze_panes = "A2"
-    sheet.auto_filter.ref = f"A1:{last_column}{last_row}"
+    # The Table owns its AutoFilter. Adding a second worksheet AutoFilter over
+    # the same range makes desktop Excel repair/remove both features.
 
     for column, header in enumerate(DENSITY_HEADERS, 1):
         samples = [str(header)] + [

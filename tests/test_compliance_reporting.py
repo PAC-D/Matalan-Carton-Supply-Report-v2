@@ -95,6 +95,8 @@ def test_workbook_contains_only_original_density_columns():
     assert sheet.max_column == 43
     assert sheet.max_row == 3
     assert sheet.freeze_panes == "A2"
+    assert sheet.auto_filter.ref is None
+    assert sheet.tables["DensityData"].autoFilter.ref == "A1:AQ3"
     assert "Compliance Status" not in [cell.value for cell in sheet[1]]
 
 
