@@ -50,9 +50,10 @@ def suppliers_for_month(con, month):
     start = month_from_value(month)
     end = _next_month(start)
     return [row[0] for row in con.execute(
-        "SELECT DISTINCT supplier FROM density WHERE planned_ship_date >= %s "
+        "SELECT DISTINCT supplier COLLATE \"C\" AS supplier_name FROM density "
+        "WHERE planned_ship_date >= %s "
         "AND planned_ship_date < %s AND supplier IS NOT NULL AND btrim(supplier) <> '' "
-        "ORDER BY supplier COLLATE \"C\"",
+        "ORDER BY supplier_name",
         (str(start), str(end)),
     )]
 

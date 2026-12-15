@@ -263,11 +263,11 @@ def main():
     con = core.connect()
     suppliers = core.suppliers(con)
     reports_header(len(suppliers))
-    compliance_report_controls()
     if not suppliers:
         st.info("No dated tracker data yet. Import a tracker workbook first.")
-        return
-    report_controls()
+    else:
+        report_controls()
+    compliance_report_controls()
 
 
 main()
