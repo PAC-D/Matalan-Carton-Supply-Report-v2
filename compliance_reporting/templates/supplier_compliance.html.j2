@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+{{ font_css }}
+:root{--navy:#0a203b;--panel:#0c2745;--red:#bd1235;--red2:#d52246;--paper:#f3f0e9;--ink:#102238;--text:#334356;--muted:#6f7881;--line:#d9d6cf;--green:#26734d;--amber:#a85d00}
+*{box-sizing:border-box;margin:0;padding:0}
+@page{size:A4;margin:20mm 0 14mm}
+@page wide{size:297mm 210mm;margin:19mm 0 13mm}
+html,body{background:#fff;color:var(--ink);font-family:"DM Sans",Arial,sans-serif;font-size:10px;line-height:1.35;font-variant-numeric:tabular-nums;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.sheet{padding:0 10mm}.page{min-height:261mm;break-after:page;position:relative}
+.eyebrow{color:var(--red);font-weight:800;font-size:8px;letter-spacing:1.5px;text-transform:uppercase}
+h1,h2,h3{font-family:"Manrope",Arial,sans-serif;color:var(--navy)}
+.titlebar{height:22mm;display:flex;justify-content:space-between;align-items:center;border-top:3px solid var(--red);border-bottom:1px solid var(--line);padding:0 4mm;margin-bottom:5mm}
+.titlebar h1{font-size:22px;line-height:1.05;margin-top:3px}.period{border:1px solid var(--navy);padding:7px 12px;color:var(--navy);font-weight:800;text-transform:uppercase;background:#fff}
+.hero{display:grid;grid-template-columns:1.35fr .65fr;min-height:51mm;border:1px solid var(--navy);background:var(--paper)}
+.hero-main{padding:9mm 8mm;border-right:1px solid var(--navy)}.hero-main .label{color:var(--red);font-weight:800;text-transform:uppercase;letter-spacing:1px;font-size:8px}.hero-main .name{font:800 23px/1.15 "Manrope";color:var(--navy);margin:5px 0 8px}.meta{display:flex;gap:6px;flex-wrap:wrap}.meta span{background:#fff;border-left:3px solid var(--red);padding:4px 8px;color:var(--text)}
+.score{background:var(--navy);color:#fff;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:7mm}.score span{color:#b9c5d0;font-size:8px;font-weight:800;text-transform:uppercase;letter-spacing:1px}.score strong{font:800 36px/1 "Manrope";margin:6px 0}.score small{color:#d9e0e6}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);border-top:0;margin-bottom:5mm}.kpi{min-height:25mm;padding:5mm;border-right:1px solid var(--line)}.kpi:last-child{border:0}.kpi span{display:block;color:var(--muted);font-size:7px;font-weight:800;letter-spacing:.8px;text-transform:uppercase}.kpi strong{display:block;font:800 21px/1 "Manrope";color:var(--navy);margin:6px 0 3px}.kpi.alert{border-top:3px solid var(--red)}
+.section-title{display:flex;align-items:center;gap:9px;font:800 14px "Manrope";color:var(--navy);margin:2mm 0 3mm;break-after:avoid}.section-title:before{content:"";width:4px;height:17px;background:var(--red)}.section-title:after{content:"";height:1px;background:var(--line);flex:1}.section-title small{font:700 8px "DM Sans";color:var(--muted);text-transform:uppercase}
+.overview-grid{display:grid;grid-template-columns:1.2fr .8fr;gap:5mm}.card{border:1px solid var(--line);padding:5mm;background:#fff}.card h3{font-size:11px;margin-bottom:3mm}.history{height:73mm;display:flex;align-items:flex-end;gap:7px;border-bottom:1px solid var(--line);padding:5mm 3mm 8mm}.history-item{height:100%;flex:1;display:flex;align-items:center;justify-content:flex-end;flex-direction:column;gap:3px}.history-item b{font-size:7px}.bar-track{height:48mm;width:14px;background:#ece9e3;display:flex;align-items:flex-end}.bar-fill{width:100%;background:var(--red)}.history-item span{font-size:6px;color:var(--muted);white-space:nowrap;transform:rotate(-45deg);transform-origin:center}
+.reason-row{display:grid;grid-template-columns:1fr auto;gap:8px;padding:5px 0;border-bottom:1px solid var(--line)}.reason-row:last-child{border:0}.reason-row b{color:var(--red)}
+table{width:100%;border-collapse:collapse;font-size:7.5px;line-height:1.25}thead{display:table-header-group}tr{break-inside:avoid}th{background:var(--navy);color:#fff;padding:5px;text-align:left;font-size:6.5px;text-transform:uppercase;letter-spacing:.3px;vertical-align:bottom}td{border-bottom:1px solid var(--line);padding:4px 5px;color:var(--text);vertical-align:top}.num{text-align:right}.subject{font-weight:700;color:var(--navy)}
+.status{display:inline-block;padding:2px 5px;border-left:3px solid currentColor;font-weight:800;font-size:6px;text-transform:uppercase;white-space:nowrap}.status.ok{color:var(--green);background:#e9f4ee}.status.bad{color:var(--red);background:#f8e8ec}.status.warn{color:var(--amber);background:#f8efe3}
+.block+.block{margin-top:5mm}.notes{display:grid;grid-template-columns:1fr 1fr;gap:5mm}.note{border:1px solid var(--line);padding:5mm}.note.accent{border-top:3px solid var(--red);background:var(--paper)}.note h3{font-size:12px;margin-bottom:3mm}.note ul{list-style:none}.note li{padding:0 0 2.5mm 12px;position:relative;color:var(--text)}.note li:before{content:"";position:absolute;left:0;top:4px;width:5px;height:5px;background:var(--red)}
+.wide{page:wide;break-before:page}.wide table{table-layout:fixed;font-size:5.8px;line-height:1.1}.wide th{font-size:5.1px;padding:3px}.wide td{padding:2.5px 3px;overflow-wrap:anywhere}.wide col.c1{width:20px}.wide col.cdate{width:52px}.wide col.cshort{width:43px}.wide col.cmed{width:58px}.wide col.clong{width:82px}.wide col.cstatus{width:64px}.empty{padding:10mm;text-align:center;color:var(--muted);border:1px solid var(--line)}
+</style>
+</head>
+<body>
+<div class="sheet">
+  <section class="page">
+    <div class="titlebar"><div><div class="eyebrow">Compliance Report Generator</div><h1>Matalan Supplier Compliance Report</h1></div><div class="period">{{ period_label }}</div></div>
+    <div class="hero">
+      <div class="hero-main"><div class="label">Garment supplier</div><div class="name">{{ supplier }}</div><div class="meta"><span>{{ origin_countries }}</span><span>{{ factory_count }} factories</span><span>{{ number(cartons) }} cartons</span></div></div>
+      <div class="score"><span>Compliance rate</span><strong>{{ percent(compliance_rate) }}</strong><small>Approved before planned ship date</small></div>
+    </div>
+    <div class="kpis">
+      <div class="kpi alert"><span>Total lines</span><strong>{{ number(total_lines) }}</strong><small>Order lines assessed</small></div>
+      <div class="kpi"><span>Compliant</span><strong>{{ number(compliant_lines) }}</strong><small>Approved before ship date</small></div>
+      <div class="kpi"><span>Non-compliant</span><strong>{{ number(non_compliant_lines) }}</strong><small>All other outcomes</small></div>
+      <div class="kpi"><span>Standard carton usage</span><strong>{{ percent(standard_carton_rate) }}</strong><small>{{ number(standard_cartons) }} standard cartons</small></div>
+    </div>
+    <div class="overview-grid">
+      <div class="card"><h3>Monthly compliance history</h3><div class="history">
+      {% for item in history %}<div class="history-item"><b>{{ percent(item.rate) }}</b><div class="bar-track"><div class="bar-fill" style="height:{{ item.rate }}%"></div></div><span>{{ item.label }}</span></div>{% else %}<div class="empty">No historical data.</div>{% endfor %}
+      </div></div>
+      <div class="card"><h3>Non-compliance reasons</h3>
+      {% for reason, count in reason_counts.items() %}<div class="reason-row"><span>{{ reason }}</span><b>{{ number(count) }}</b></div>{% else %}<div class="empty">No non-compliant lines.</div>{% endfor %}
+      </div>
+    </div>
+  </section>
+
+  <section class="page">
+    <div class="titlebar"><div><div class="eyebrow">Factory and line detail</div><h1>{{ supplier }}</h1></div><div class="period">{{ period_label }}</div></div>
+    <div class="block"><div class="section-title">Associated factories <small>{{ factory_count }}</small></div>
+      <table><thead><tr><th>Factory</th><th>Origin</th><th class="num">Lines</th><th class="num">Compliant</th><th class="num">Non-compliant</th><th class="num">Rate</th></tr></thead><tbody>
+      {% for row in factory_rows %}<tr><td class="subject">{{ row.factory }}</td><td>{{ row.origin_countries }}</td><td class="num">{{ number(row.total_lines) }}</td><td class="num">{{ number(row.compliant_lines) }}</td><td class="num">{{ number(row.non_compliant_lines) }}</td><td class="num">{{ percent(row.compliance_rate) }}</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+    <div class="block"><div class="section-title">Line status by factory</div>
+      <table><thead><tr><th>Factory</th><th class="num">Orders</th><th class="num">Reflected lines</th><th class="num">Pending</th><th class="num">Awaiting approval</th><th class="num">Approved</th><th class="num">Rejected</th><th class="num">Escalated</th></tr></thead><tbody>
+      {% for row in factory_rows %}<tr><td class="subject">{{ row.factory }}</td><td class="num">{{ number(row.orders) }}</td><td class="num">{{ number(row.total_lines) }}</td><td class="num">{{ number(row.pending) }}</td><td class="num">{{ number(row.awaiting) }}</td><td class="num">{{ number(row.approved) }}</td><td class="num">{{ number(row.rejected) }}</td><td class="num">{{ number(row.escalated) }}</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+    <div class="block"><div class="section-title">Carton usage by factory</div>
+      <table><thead><tr><th>Factory</th><th class="num">Total cartons</th><th class="num">Standard cartons (S-)</th><th class="num">Standard usage</th></tr></thead><tbody>
+      {% for row in factory_rows %}<tr><td class="subject">{{ row.factory }}</td><td class="num">{{ number(row.cartons) }}</td><td class="num">{{ number(row.standard_cartons) }}</td><td class="num">{{ percent(row.standard_carton_rate) }}</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+  </section>
+
+  <section class="page">
+    <div class="titlebar"><div><div class="eyebrow">Definitions and source</div><h1>Report notes</h1></div><div class="period">{{ period_label }}</div></div>
+    <div class="notes">
+      <div class="note accent"><h3>Compliance definitions</h3><ul>
+        <li><b>Compliance</b> — a line approved strictly before its current Planned Ship Date.</li>
+        <li><b>Not submitted</b> — latest status Pending with no supplier submission timestamp.</li>
+        <li><b>Awaiting approval</b> — submitted but not approved.</li>
+        <li><b>Rejected</b> — latest Packaging Confirmation Status is Rejected.</li>
+        <li><b>Approved on/after ship date</b> — approval is not earlier than Planned Ship Date.</li>
+        <li><b>Escalated</b> — latest Packaging Confirmation Status is Escalated.</li>
+      </ul></div>
+      <div class="note"><h3>Report basis</h3><ul>
+        <li>One line is one deduplicated SupplierCode + Supplier PO + Child PO + Line Code identity.</li>
+        <li>The report month is the calendar month of Planned Ship Date.</li>
+        <li>Latest imported Density status is authoritative.</li>
+        <li>Standard usage is S- carton quantity divided by total Number of cartons.</li>
+        <li>Latest import: {{ fmt_date(latest_import, true) }}</li>
+      </ul></div>
+      <div class="note" style="grid-column:1/-1"><h3>Source files</h3>{% for file in source_files %}<div>{{ file }}</div>{% else %}<div>No source file recorded.</div>{% endfor %}</div>
+    </div>
+  </section>
+
+  <section class="wide">
+    <div class="titlebar"><div><div class="eyebrow">Transaction details</div><h1>{{ supplier }}</h1></div><div class="period">{{ period_label }}</div></div>
+    {% if transactions %}<table><colgroup><col class="c1"><col class="cshort"><col class="clong"><col class="cmed"><col class="cmed"><col class="cshort"><col class="cshort"><col class="cshort"><col class="cdate"><col class="cshort"><col class="cmed"><col class="clong"><col class="cdate"><col class="cdate"><col class="cstatus"><col class="cstatus"><col class="clong"></colgroup>
+      <thead><tr><th>SL</th><th>Origin</th><th>Factory</th><th>Supplier PO</th><th>Child PO</th><th>Line Code</th><th>Size</th><th class="num">PO Qty</th><th>Planned Ship Date</th><th class="num">Pieces / Outer</th><th>Outer Carton L×W×H mm</th><th>Packaging Supplier</th><th>Submission Date</th><th>Matalan Confirmation</th><th>Confirmation Status</th><th>Compliance</th><th>Reason</th></tr></thead><tbody>
+      {% for row in transactions %}{% set s = row.source %}<tr><td>{{ row.sequence }}</td><td>{{ s['Origin Country'] or '—' }}</td><td>{{ s.Factory or '—' }}</td><td>{{ s['Supplier PO'] or '—' }}</td><td>{{ s['Child PO'] or '—' }}</td><td>{{ s['Line Code'] or '—' }}</td><td>{{ s.Size or '—' }}</td><td class="num">{{ number(s['PO Qty']) }}</td><td>{{ fmt_date(s['Planned Ship Date']) }}</td><td class="num">{{ number(s['Pieces Per Outer']) }}</td><td>{{ number(s['Outer Carton Length (mm)']) }} × {{ number(s['Outer Carton Width (mm)']) }} × {{ number(s['Outer Carton Height (mm)']) }}</td><td>{{ s['Packaging Supplier'] or '—' }}</td><td>{{ fmt_date(s['Packaging Confirmation Supplier Submission Date Stamp'], true) }}</td><td>{{ fmt_date(s['Packaging Confirmation EV/Matalan Confirmation'], true) }}</td><td><span class="status {% if s['Packaging Confirmation Status'] == 'Approved' %}ok{% elif s['Packaging Confirmation Status'] in ['Pending','Awaiting Approval'] %}warn{% else %}bad{% endif %}">{{ s['Packaging Confirmation Status'] or 'Pending' }}</span></td><td><span class="status {{ 'ok' if row.compliance_status == 'Compliant' else 'bad' }}">{{ row.compliance_status }}</span></td><td>{{ row.compliance_reason }}</td></tr>{% endfor %}
+      </tbody></table>{% else %}<div class="empty">No transaction rows.</div>{% endif %}
+  </section>
+</div>
+</body>
+</html>

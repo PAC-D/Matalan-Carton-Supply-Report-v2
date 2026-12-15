@@ -194,6 +194,7 @@ def _schema():
   source_file TEXT,
   imported_at TEXT
 );""")
+    sql.append("CREATE INDEX IF NOT EXISTS density_planned_supplier_idx ON density (planned_ship_date, supplier);")
     sql.append("""CREATE TABLE IF NOT EXISTS density_imports (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   source_file TEXT NOT NULL,
