@@ -16,6 +16,83 @@ from web_ui import (
 TRACKER_COLUMNS = [column for column in core.COLUMNS if column != "note"] + ["pacd", "matalan_rebate"]
 
 
+def period_xref(xref, period_view):
+    """Build a display-only reconciliation slice around the existing October cutoff."""
+    if period_view not in {"Before October", "After October"}:
+        return xref
+
+    before = period_view == "Before October"
+    rows = {
+        kind: [
+            row for row in source_rows
+            if row.get("shipment_date") and (
+                row["shipment_date"] < core.CHECK_FROM
+                if before else row["shipment_date"] >= core.CHECK_FROM
+            )
+        ]
+        for kind, source_rows in xref["rows"].items()
+    }
+    grouped = {}
+    for row in rows["STD"] + rows["CUS"]:
+        if not row["so"]:
+            continue
+        item = grouped.setdefault(row["so"], {"tracker_qty": 0, "tracker_rebate": 0.0})
+        item["tracker_qty"] += row["carton_qty"] or 0
+        item["tracker_rebate"] += (row["pacd"] or 0) + (row["matalan_rebate"] or 0)
+
+    orders = []
+    for source in xref["orders"]:
+        tracker = grouped.get(source["so"])
+        if tracker is None:
+            continue
+        found_in_ebiz = source["status"] != "Not in eBiz"
+        status = (
+            "Not in eBiz" if not found_in_ebiz
+            else "Tracker > eBiz" if tracker["tracker_qty"] > source["ebiz_qty"]
+            else "Tracker < eBiz" if tracker["tracker_qty"] < source["ebiz_qty"]
+            else "Match"
+        )
+        orders.append({
+            **source,
+            "tracker_qty": tracker["tracker_qty"],
+            "tracker_rebate": tracker["tracker_rebate"],
+            "status": status,
+        })
+    return {"orders": orders, "rows": rows, "ebiz_only": xref["ebiz_only"]}
+
+
+def discrepancy_period_styles():
+    """Page-scoped styling for the optional October display filter."""
+    st.html("""
+    <style>
+    [class*="st-key-discrepancy_filter_bar"] [data-testid="stHorizontalBlock"]{
+      align-items:start;gap:1rem}
+    [class*="st-key-discrepancy_october_view"] [data-testid="stButtonGroup"]{
+      width:100%!important}
+    [class*="st-key-discrepancy_october_view"] [role="radiogroup"]{
+      display:grid!important;grid-template-columns:1fr 1fr;width:100%!important;
+      height:38px!important;min-height:38px!important;gap:0!important;padding:0!important}
+    [class*="st-key-discrepancy_october_view"] [role="radio"]{
+      box-sizing:border-box!important;height:38px!important;min-height:38px!important;
+      max-height:38px!important;padding:0 16px!important;margin:0!important;
+      border-radius:0!important;color:#4b5056!important;
+      background:rgba(255,255,255,.58)!important;border:1px solid var(--mc-control-line)!important}
+    [class*="st-key-discrepancy_october_view"] [role="radio"]+[role="radio"]{
+      border-left:0!important}
+    [class*="st-key-discrepancy_october_view"] [role="radio"]:hover{
+      color:var(--mc-red)!important;background:rgba(189,18,53,.08)!important;
+      border-color:var(--mc-red)!important}
+    [class*="st-key-discrepancy_october_view"] [role="radio"][aria-checked="true"],
+    [class*="st-key-discrepancy_october_view"] [role="radio"][data-selected="true"]{
+      color:#fff!important;background:var(--mc-red)!important;border-color:var(--mc-red)!important}
+    @media(max-width:760px){
+      [class*="st-key-discrepancy_filter_bar"] [data-testid="stHorizontalBlock"]{
+        display:block!important}
+    }
+    </style>
+    """)
+
+
 def tracker_frame(rows, carton_type, orders, include_ebiz=False):
     records = []
     for row in rows:
@@ -59,6 +136,7 @@ def show_tracker_rows(frame, key):
 @page
 def main():
     con = core.connect()
+    discrepancy_period_styles()
     suppliers = core.reconciliation_suppliers(con)
     status = core.ebiz_status(con)
     report_page_header(
@@ -80,18 +158,31 @@ def main():
         for key, name in names.items()
     }
     with st.container(key="discrepancy_filter_bar"):
-        supplier_label = st.selectbox(
-            "Packaging supplier",
-            list(supplier_options),
-            key="discrepancy_supplier",
-            width="stretch",
+        supplier_column, period_column = st.columns(
+            [1.35, 1], gap="medium", vertical_alignment="top"
         )
+        with supplier_column:
+            supplier_label = st.selectbox(
+                "Packaging supplier",
+                list(supplier_options),
+                key="discrepancy_supplier",
+                width="stretch",
+            )
+        with period_column:
+            period_view = st.segmented_control(
+                "Report period view",
+                ["Before October", "After October"],
+                default=None,
+                key="discrepancy_october_view",
+                width="stretch",
+            )
     supplier = supplier_options[supplier_label]
     xref = core.cross_reference(con, supplier)
-    orders = {order["so"]: order for order in xref["orders"]}
-    order_counts = {label: sum(order["status"] == label for order in xref["orders"])
+    display_xref = period_xref(xref, period_view)
+    orders = {order["so"]: order for order in display_xref["orders"]}
+    order_counts = {label: sum(order["status"] == label for order in display_xref["orders"])
                     for label in ("Not in eBiz", "Tracker > eBiz", "Tracker < eBiz")}
-    no_so = sum(1 for rows in xref["rows"].values() for row in rows if not row["so"])
+    no_so = sum(1 for rows in display_xref["rows"].values() for row in rows if not row["so"])
     active = dashboard_interactive_metric_grid([
         {"id": "missing", "label": "Missing orders",
          "value": f"{order_counts['Not in eBiz']:,}",
@@ -105,7 +196,7 @@ def main():
         {"id": "no_so", "label": "Rows without SO#", "value": f"{no_so:,}",
          "note": "Tracker rows needing review", "tone": "matte-crimson-mid"},
         {"id": "ebiz_only", "label": "eBiz-only rows",
-         "value": f"{len(xref['ebiz_only']):,}",
+         "value": f"{len(display_xref['ebiz_only']):,}",
          "note": "Not found in Tracker", "tone": "matte-navy-soft"},
     ], "discrepancy", default="missing", columns=5)
 
@@ -117,8 +208,8 @@ def main():
     }
     if active == "ebiz_only":
         st.subheader("eBiz orders not found in Tracker")
-        if xref["ebiz_only"]:
-            frame = pd.DataFrame(xref["ebiz_only"])
+        if display_xref["ebiz_only"]:
+            frame = pd.DataFrame(display_xref["ebiz_only"])
             shown = list(core.EBIZ_HEADERS)
             frame = frame[shown].rename(columns=core.EBIZ_HEADERS)
             frame = search_frame(frame, table_search(
@@ -144,7 +235,7 @@ def main():
         st.subheader(title)
         selected = []
         for kind, carton_type in (("STD", "Standard"), ("CUS", "Custom")):
-            rows = [row for row in xref["rows"][kind]
+            rows = [row for row in display_xref["rows"][kind]
                     if (orders[row["so"]]["status"] if row["so"] else None) == wanted]
             selected.append(tracker_frame(
                 rows, carton_type, orders,

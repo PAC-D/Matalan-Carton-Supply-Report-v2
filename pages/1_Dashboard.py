@@ -19,6 +19,43 @@ SUPPLIER_PALETTE = [
 TYPE_COLORS = ["#173B6D", "#B6193B"]
 
 
+def dashboard_layout_styles():
+    """Page-scoped presentation rules; no dashboard data behavior lives here."""
+    st.html("""
+    <style>
+    [class*="st-key-dashboard_panel_carton_types"],
+    [class*="st-key-dashboard_panel_live_summary"]{
+      height:500px!important;min-height:500px!important;max-height:500px!important;
+      overflow:hidden!important}
+    [class*="st-key-dashboard_panel_carton_types"]>[data-testid="stVerticalBlock"],
+    [class*="st-key-dashboard_panel_live_summary"]>[data-testid="stVerticalBlock"]{
+      height:100%;align-content:start}
+    [class*="st-key-dashboard_panel_live_summary"] [data-testid="stDataFrame"]{
+      height:350px!important;max-height:350px!important;overflow:auto}
+    [class*="st-key-dashboard_panel_cross_reference"]>[data-testid="stVerticalBlock"]{
+      gap:.65rem!important}
+    [class*="st-key-dashboard_panel_cross_reference"] h3{margin:0!important}
+    [class*="st-key-dashboard_panel_cross_reference"] [data-testid="stCaptionContainer"]{
+      margin-top:-.42rem!important;margin-bottom:.1rem!important}
+    [class*="st-key-dashboard_panel_cross_reference"] [data-testid="stHorizontalBlock"]{
+      gap:.85rem!important}
+    [class*="st-key-kpi_card_dashboard_reconciliation_"] button{
+      color:#4b5056!important;background:rgba(255,255,255,.72)!important;
+      border-color:#b8bcc0!important}
+    [class*="st-key-kpi_card_dashboard_reconciliation_"] button p{
+      color:inherit!important}
+    [class*="st-key-kpi_card_dashboard_reconciliation_"] button:hover,
+    [class*="st-key-kpi_card_dashboard_reconciliation_"] button[kind="primary"]{
+      color:#fff!important;background:#bd1235!important;border-color:#bd1235!important}
+    @media(max-width:900px){
+      [class*="st-key-dashboard_panel_carton_types"],
+      [class*="st-key-dashboard_panel_live_summary"]{
+        height:auto!important;min-height:0!important;max-height:none!important}
+    }
+    </style>
+    """)
+
+
 def stacked_chart(data, color, colors, tooltip_title, height=270):
     year = int(data["fiscal_year"].iloc[0])
     order = [
@@ -97,7 +134,7 @@ def summary_table(data):
     st.dataframe(
         table,
         hide_index=True,
-        height=min(420, 38 + 35 * len(table)),
+        height=350,
         width="stretch",
         column_config={
             "Packaging supplier": st.column_config.TextColumn(pinned=True),
@@ -135,7 +172,7 @@ def supplier_totals_table(data):
     st.dataframe(
         table,
         hide_index=True,
-        height=min(420, 38 + 35 * len(table)),
+        height=350,
         width="stretch",
         column_config={
             "Packaging supplier": st.column_config.TextColumn(pinned=True),
@@ -358,6 +395,7 @@ def main():
     con = core.connect()
     years = core.fiscal_years(con)
     dashboard_header()
+    dashboard_layout_styles()
     if not years:
         st.info("No tracker data yet. Import a workbook on the Data import page.")
         return

@@ -20,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### UI alignment
 
+- Matched the Dashboard carton-mix and Live Summary panels to one fixed desktop height, kept summary rows inside a scrollable table, normalized reconciliation heading/card spacing, and changed reconciliation card text to grey-black at rest and white on hover/selection. Added an optional Before October/After October on-screen Discrepancy view using the established 1 October 2026 cutoff; clicking the selected period again restores the complete view, while core queries and generated exports remain unchanged.
 - Began the project-wide MatalanAllProject visual alignment. The centralized UI layer now supplies Manrope/DM Sans typography, a warm off-white canvas, deep-navy technical navigation, crimson actions and focus states, square controls and panels, ruled KPI strips, unified table/upload/alert surfaces, responsive behavior and reduced-motion support across every page.
 - Replaced the application logo files with the exact PAC-D and Matalan brand assets used by `MatalanAllProject`; existing report and website references retain their stable target filenames.
 - Matched the reference admin shell dimensions and behavior: 238px expanded/72px collapsed navigation, 82px desktop top bar, exact logo sizing, visible ADMIN/PROGRAMME labels and collapse control, a non-overlapping Logout row after navigation, and a calibrated page inset below the overlaid Streamlit header. No page workflow or data callback changed.
