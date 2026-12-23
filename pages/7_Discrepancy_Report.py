@@ -1,3 +1,5 @@
+import re
+
 import pandas as pd
 import streamlit as st
 
@@ -110,11 +112,39 @@ def tracker_frame(rows, carton_type, orders, include_ebiz=False):
     return frame.rename(columns=labels)
 
 
-def show_tracker_rows(frame, key):
+def download_file_name(*parts):
+    """Build a filesystem-safe name describing the active table filters."""
+    name = "_".join(str(part).strip().lower() for part in parts if part)
+    name = re.sub(r"[^a-z0-9]+", "_", name).strip("_")
+    return f"{name}.csv"
+
+
+def search_and_download(frame, search_label, key, file_name):
+    """Show table search with a CSV download for the rows it leaves visible."""
+    search_column, download_column = st.columns(
+        [8, 1.25], gap="small", vertical_alignment="center"
+    )
+    with search_column:
+        query = table_search(search_label, f"{key}_search")
+    filtered = search_frame(frame, query)
+    with download_column:
+        st.download_button(
+            "Download",
+            filtered.to_csv(index=False).encode("utf-8-sig"),
+            file_name=file_name,
+            mime="text/csv",
+            icon=":material/download:",
+            key=f"{key}_download",
+            width="stretch",
+        )
+    return filtered
+
+
+def show_tracker_rows(frame, key, file_name):
     if frame.empty:
         st.info("No discrepancies found.")
         return
-    frame = search_frame(frame, table_search("Search discrepancy rows", f"{key}_search"))
+    frame = search_and_download(frame, "Search discrepancy rows", key, file_name)
     if frame.empty:
         st.info("No discrepancy rows match your search.")
         return
@@ -179,6 +209,7 @@ def main():
     supplier = supplier_options[supplier_label]
     xref = core.cross_reference(con, supplier)
     display_xref = period_xref(xref, period_view)
+    period_name = period_view or "all_periods"
     orders = {order["so"]: order for order in display_xref["orders"]}
     order_counts = {label: sum(order["status"] == label for order in display_xref["orders"])
                     for label in ("Not in eBiz", "Tracker > eBiz", "Tracker < eBiz")}
@@ -212,8 +243,14 @@ def main():
             frame = pd.DataFrame(display_xref["ebiz_only"])
             shown = list(core.EBIZ_HEADERS)
             frame = frame[shown].rename(columns=core.EBIZ_HEADERS)
-            frame = search_frame(frame, table_search(
-                "Search eBiz-only rows", "discrepancy_ebiz_only_search"))
+            frame = search_and_download(
+                frame,
+                "Search eBiz-only rows",
+                "discrepancy_ebiz_only",
+                download_file_name(
+                    "discrepancy", supplier_label, period_name, "ebiz_only_rows"
+                ),
+            )
             if frame.empty:
                 st.info("No eBiz-only rows match your search.")
             else:
@@ -242,8 +279,11 @@ def main():
                 include_ebiz=wanted in ("Tracker > eBiz", "Tracker < eBiz"),
             ))
         frames = [frame for frame in selected if not frame.empty]
-        show_tracker_rows(pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(),
-                          f"discrepancy_{active}")
+        show_tracker_rows(
+            pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(),
+            f"discrepancy_{active}",
+            download_file_name("discrepancy", supplier_label, period_name, active),
+        )
 
     tracker_rows = [row for rows in xref["rows"].values() for row in rows]
     tracker_revision = max((row["imported_at"] or "" for row in tracker_rows), default="")
